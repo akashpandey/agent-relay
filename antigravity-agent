@@ -113,8 +113,7 @@ stop_subagent() {
 done_provider="antigravity"
 . "$repo_dir/scripts/finalize-run.sh"
 . "$repo_dir/scripts/wrapper-lib.sh"
-completion_marker='"type":"result"'
-provider_outcome_re='"outcome"[[:space:]]*:[[:space:]]*"(done|partial|blocked|failed)".*"changedFiles"'
+completion_marker=''
 
 provider_extract_session() {
   sess_id="$(grep -oE '"conversation_id":"[^"]+"' "$log_file" 2>/dev/null | head -n 1 | cut -d'"' -f4 || echo "${resume_session:-new}")"

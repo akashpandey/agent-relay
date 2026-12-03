@@ -9,8 +9,8 @@
 #   runner_bin          resolved provider binary
 #   timeout_seconds     nonzero -> wraps with `timeout` when systemd is off
 #   done_model          resolved model id (already alias-expanded)
-#   completion_marker   first completion grep for the watchdog. Empty lets the
-#                       shared outcome sweep decide alone.
+#   completion_marker   optional extra grep precheck pattern for non-JSON
+#                       provider lifecycle lines (parsed by watchdog-check.mjs).
 #   provider_prompt_rules   optional extra bullet injected into the prompt Rules
 #                       section (antigravity uses: "Do not put deliverables in
 #                       Antigravity scratch.").
@@ -19,8 +19,6 @@
 #                       it from their own timeout variable (format differs:
 #                       plain seconds vs suffixed duration).
 # Optional overrides:
-#   provider_outcome_re   outcome regex over the post-Task section; the default
-#                         matches the shared outcome contract.
 #   provider_extract_session()  sets sess_id from $log_file; the default is the
 #                         JSON/session-id double grep used by codex and claude.
 # The wrapper keeps: usage/--models/--help, arg building (`set --`), the stderr
@@ -80,8 +78,6 @@ $2
 EOF
 }
 
-default_provider_outcome_re='(\\"|")outcome(\\"|"):[[:space:]]*(\\"|")(done|partial|blocked|failed)'
-
 default_provider_extract_session() {
   sess_id="$(grep -oE '"session_id":"[^"]+"' "$log_file" 2>/dev/null | head -n 1 | cut -d'"' -f4 || grep -iE '^session id:' "$log_file" 2>/dev/null | head -n 1 | awk '{print $3}' || echo "${resume_session:-new}")"
   if [ -z "$sess_id" ]; then
@@ -119,14 +115,20 @@ run_agent_runtime() {
   tail_pid=$!
 
   # Background watchdog: reap hanging runtime if task completed but lingering
-  # event-loop handles prevent exit. Fires on the provider marker or an outcome
-  # line; antigravity overrides provider_outcome_re because its JSON shape
-  # differs (outcome and changedFiles on one line).
+  # event-loop handles prevent exit. Fast-precheck the post-header output and
+  # validate via watchdog-check.mjs so only model-authored assistant text,
+  # terminal JSONL events, or non-JSON provider lifecycle lines trigger reaping
+  # (never echoed prompts or tool outputs such as files containing "outcome":).
   (
+    watchdog_precheck='(\\"|")outcome(\\"|")|"type"[[:space:]]*:[[:space:]]*"(result|turn\.completed|turn\.failed)"|"event"[[:space:]]*:[[:space:]]*"result"|"reason"[[:space:]]*:[[:space:]]*"stop"'
+    if [ -n "${completion_marker:-}" ]; then
+      watchdog_precheck="$watchdog_precheck|$completion_marker"
+    fi
     while kill -0 "$cmd_pid" 2>/dev/null; do
       sleep 2
-      if { [ -n "$completion_marker" ] && grep -qE "$completion_marker" "$log_file" 2>/dev/null; } || \
-         awk '/^---$/{f=1; next} f' "$log_file" 2>/dev/null | grep -qE "${provider_outcome_re:-$default_provider_outcome_re}"; then
+      if [ -f "$log_file" ] && \
+         tail -c +"$(( ${done_log_offset:-0} + 1 ))" "$log_file" 2>/dev/null | grep -qE "$watchdog_precheck" && \
+         node "$repo_dir/scripts/watchdog-check.mjs" "$log_file" "$provider_name" "${done_log_offset:-}" 2>/dev/null; then
         grace=6
         while [ "$grace" -gt 0 ] && kill -0 "$cmd_pid" 2>/dev/null; do
           sleep 1
