@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.10.2] - 2026-12-03
+
+### Fixed
+
+- Wrapper completion watchdog no longer reaps live runs when tool outputs or echoed prompts contain `"outcome":` lines (e.g. reading `SKILL.md`, `wrapper-lib.sh`, test fixtures, or prior logs):
+  - Added `scripts/watchdog-check.mjs` to parse provider JSONL events after `agent-output-start` and trigger only on genuine terminal events (`result`, `turn.completed`/`turn.failed`, OpenCode `step_finish` with `reason="stop"`), model-authored assistant text ending with the structured outcome JSON contract, or non-JSON provider lifecycle lines.
+  - Updated `scripts/wrapper-lib.sh` and `antigravity-agent` to pre-filter post-header output and validate via `watchdog-check.mjs`, preventing false-positive kills across OpenCode, Claude, Codex, and Antigravity.
+
 ## [1.10.1] - 2026-11-19
 
 ### Fixed
