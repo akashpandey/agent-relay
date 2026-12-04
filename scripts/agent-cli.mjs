@@ -240,9 +240,16 @@ const installHarnesses = [
 
 function commandOnPath(command) {
   const mode = fs.constants.X_OK;
-  return (process.env.PATH || '').split(path.delimiter).some(dir => {
+  const home = process.env.HOME || os.homedir();
+  const dirs = [
+    ...(process.env.PATH || '').split(path.delimiter),
+    path.join(home, '.opencode', 'bin'),
+    path.join(home, '.local', 'bin'),
+  ];
+  return dirs.some(dir => {
+    if (!dir) return false;
     try {
-      const candidate = path.join(dir || '.', command);
+      const candidate = path.join(dir, command);
       fs.accessSync(candidate, mode);
       return fs.statSync(candidate).isFile();
     } catch {
@@ -264,20 +271,19 @@ async function installDashboard(mode) {
 
   // The TUI records the user's explicit choice; mode 'yes' honors it instead of
   // defaulting to Docker whenever it is available.
-  const requestedMode = mode === 'yes' ? (process.env.AGENT_RELAY_DASHBOARD_MODE || 'docker') : null;
+  const composePath = path.join(repoDir, 'docker-compose.yml');
+  const dockerEligible = process.platform === 'linux' && fs.existsSync(composePath);
+  const requestedMode = mode === 'yes' ? (process.env.AGENT_RELAY_DASHBOARD_MODE || (dockerEligible ? 'docker' : 'background')) : null;
 
-  if (requestedMode !== 'background') {
+  if (requestedMode !== 'background' && dockerEligible) {
     const dockerReady = spawnSync('docker', ['info'], { stdio: 'ignore' }).status === 0;
-    const composePath = path.join(repoDir, 'docker-compose.yml');
-    if (dockerReady && fs.existsSync(composePath)) {
+    if (dockerReady) {
       const answer = requestedMode === 'docker' ? 'yes' : mode === 'yes' ? 'yes' : await ask('Start the dashboard with Docker? [y/N] ');
       if (['y', 'yes'].includes(answer.toLowerCase())) {
         const child = spawnSync('docker', ['compose', 'up', '-d'], { cwd: repoDir, stdio: 'inherit' });
         if (child.status === 0) return;
         console.error(`${cmdName}: docker compose failed`);
       }
-    } else if (dockerReady) {
-      console.log('No docker-compose.yml found. Run: cp docker-compose.sample.yml docker-compose.yml');
     }
     if (requestedMode === 'docker') {
       printDashboardCommands();

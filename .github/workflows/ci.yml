@@ -11,8 +11,12 @@ permissions:
 
 jobs:
   test:
-    name: Lint & Mock Test Suite
-    runs-on: ubuntu-latest
+    name: Lint & Mock Test Suite (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
 
     steps:
       - name: Check out repository
@@ -29,11 +33,21 @@ jobs:
 
       - name: Node.js syntax check
         run: |
-          node --check scripts/mcp-server.mjs scripts/agent-cli.mjs scripts/relay-handoff.mjs scripts/workspace-canonical.mjs scripts/agent-result.js scripts/subagent-tracker.js scripts/install-tui.mjs scripts/resolve-models.mjs
+          node --check scripts/mcp-server.mjs scripts/agent-cli.mjs scripts/relay-handoff.mjs scripts/workspace-canonical.mjs scripts/agent-result.js scripts/subagent-tracker.js scripts/install-tui.mjs scripts/resolve-models.mjs scripts/watchdog-check.mjs
 
       - name: MCP server smoke test
         run: |
-          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' | timeout 5 node scripts/mcp-server.mjs 2>/dev/null | head -1 | node -e 'const d=JSON.parse(require("fs").readFileSync("/dev/stdin","utf8")); if(d.result?.serverInfo?.name!=="agent-relay") process.exit(1);'
+          node -e '
+            const { spawnSync } = require("node:child_process");
+            const r = spawnSync(process.execPath, ["scripts/mcp-server.mjs"], {
+              input: "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}\n",
+              encoding: "utf8",
+              timeout: 5000,
+            });
+            const first = (r.stdout || "").split("\n").find(Boolean);
+            const d = JSON.parse(first || "{}");
+            if (d.result?.serverInfo?.name !== "agent-relay") process.exit(1);
+          '
 
       - name: Run Node.js Test Suite
         run: |
@@ -45,6 +59,7 @@ jobs:
           fi
 
       - name: Run ShellCheck
+        if: matrix.os == 'ubuntu-latest'
         uses: ludeeus/action-shellcheck@00b27aa7cb85167568cb48a3838b75f4265f2bca
         with:
           ignore_paths: dashboard data logs .playwright-cli

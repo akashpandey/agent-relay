@@ -16,7 +16,7 @@ function testEnv(providers = []) {
   fs.mkdirSync(bin);
   for (const command of ['sh', 'dirname', 'mkdir', 'ln', 'readlink', 'realpath', 'rm', 'mv']) {
     const found = spawnSync('sh', ['-c', `command -v ${command}`], { encoding: 'utf8' }).stdout.trim();
-    fs.symlinkSync(found, path.join(bin, command));
+    if (found) fs.symlinkSync(found, path.join(bin, command));
   }
   for (const provider of providers) fs.writeFileSync(path.join(bin, provider), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   return { dir, home, bin, env: { ...process.env, HOME: home, PATH: bin } };
@@ -175,6 +175,21 @@ test('install-skill backs up a real (non-symlink) directory instead of deleting 
     assert.match(result.stdout || '', /Backed up non-symlink directory/);
     assert.equal(fs.lstatSync(target).isSymbolicLink(), true);
     assert.equal(fs.readFileSync(path.join(target + '.pre-relay-backup', 'custom-notes.md'), 'utf8'), 'user content');
+  } finally {
+    fs.rmSync(fixture.dir, { recursive: true, force: true });
+  }
+});
+
+test('relay install detects opencode in ~/.opencode/bin even when not on PATH', () => {
+  const fixture = testEnv();
+  const opencodeBinDir = path.join(fixture.home, '.opencode', 'bin');
+  fs.mkdirSync(opencodeBinDir, { recursive: true });
+  fs.writeFileSync(path.join(opencodeBinDir, 'opencode'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  try {
+    const result = runInstall(fixture.env);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /opencode: skill\+bin ok, mcp registered/);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(fixture.home, '.config', 'opencode', 'opencode.json'))).mcp['agent-relay'].enabled, true);
   } finally {
     fs.rmSync(fixture.dir, { recursive: true, force: true });
   }

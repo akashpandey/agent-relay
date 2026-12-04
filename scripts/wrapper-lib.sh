@@ -85,12 +85,38 @@ default_provider_extract_session() {
   fi
 }
 
+run_in_new_session() {
+  if command -v setsid >/dev/null 2>&1; then
+    exec setsid "$@"
+  elif command -v perl >/dev/null 2>&1; then
+    exec perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or exit 127' -- "$@"
+  else
+    exec "$@"
+  fi
+}
+
+kill_process_group() {
+  pgid="$1"
+  if command -v pkill >/dev/null 2>&1; then
+    pkill -TERM -g "$pgid" >/dev/null 2>&1 || true
+  fi
+  kill -TERM -- "-$pgid" >/dev/null 2>&1 || kill -TERM "$pgid" >/dev/null 2>&1 || true
+  sleep 1
+  if command -v pkill >/dev/null 2>&1; then
+    pkill -KILL -g "$pgid" >/dev/null 2>&1 || true
+  fi
+  kill -KILL -- "-$pgid" >/dev/null 2>&1 || kill -KILL "$pgid" >/dev/null 2>&1 || true
+}
+
 # Runs the provider binary (args already in "$@" via set --), tails the log,
 # reaps lingering event-loop handles, cleans up orphans, writes the .done
 # sentinel, registers completion, and exits with the run status.
 run_agent_runtime() {
 # ponytail: a separate process group makes timeout cleanup cover ordinary children.
-  before_pids="$(ls /proc 2>/dev/null | tr '\n' ' ')"
+  before_pids=""
+  if [ -d /proc ]; then
+    before_pids="$(ls /proc 2>/dev/null | tr '\n' ' ')"
+  fi
   printf 'agent: provider=%s workspace=%s model=%s session=%s\nagent-unit: %s\nTask:\n%s\n\n---\n\n' \
     "$provider_name" "$workspace" "$done_model" "${resume_session:-new}" "$done_unit" "$user_prompt" > "$log_file"
 
@@ -100,15 +126,24 @@ run_agent_runtime() {
     node "$repo_dir/scripts/subagent-tracker.js" start "$(basename "$log_file")" "$$" "$provider_name" "$done_model" "$workspace" "${resume_session:-new}" "$user_prompt" >/dev/null 2>&1 || true
   fi
 
+  timeout_bin=""
+  if [ -n "$timeout_spec" ]; then
+    if command -v timeout >/dev/null 2>&1; then
+      timeout_bin="timeout"
+    elif command -v gtimeout >/dev/null 2>&1; then
+      timeout_bin="gtimeout"
+    fi
+  fi
+
   if [ "$use_systemd" -eq 1 ]; then
     systemd_props="--property=KillMode=control-group"
     [ -n "$timeout_spec" ] && systemd_props="$systemd_props --property=RuntimeMaxSec=$timeout_spec"
     # shellcheck disable=SC2086  # specs and paths contain no whitespace
     systemd-run --user --pipe --working-directory="$workspace" --setenv=PATH="$PATH" --wait --collect --quiet --unit="$unit" $systemd_props "$runner_bin" "$@" >>"$log_file" 2>&1 &
-  elif [ -n "$timeout_spec" ] && command -v timeout >/dev/null 2>&1; then
-    setsid timeout --foreground "$timeout_spec" "$runner_bin" "$@" >>"$log_file" 2>&1 &
+  elif [ -n "$timeout_bin" ]; then
+    run_in_new_session "$timeout_bin" --foreground "$timeout_spec" "$runner_bin" "$@" >>"$log_file" 2>&1 &
   else
-    setsid "$runner_bin" "$@" >>"$log_file" 2>&1 &
+    run_in_new_session "$runner_bin" "$@" >>"$log_file" 2>&1 &
   fi
   cmd_pid=$!
   tail -f "$log_file" &
@@ -138,10 +173,8 @@ run_agent_runtime() {
           touch "${log_file}.reaped"
           if [ "$use_systemd" -eq 1 ]; then
             systemctl --user stop "$unit" >/dev/null 2>&1 || true
-          elif command -v pkill >/dev/null 2>&1; then
-            pkill -TERM -g "$cmd_pid" >/dev/null 2>&1 || true
-            sleep 1
-            pkill -KILL -g "$cmd_pid" >/dev/null 2>&1 || true
+          else
+            kill_process_group "$cmd_pid"
           fi
         fi
         break
@@ -173,14 +206,12 @@ run_agent_runtime() {
   fi
   if [ "$use_systemd" -eq 1 ]; then
     systemctl --user stop "$unit" >/dev/null 2>&1 || true
-  elif command -v pkill >/dev/null 2>&1; then
-    pkill -TERM -g "$cmd_pid" >/dev/null 2>&1 || true
-    sleep 1
-    pkill -KILL -g "$cmd_pid" >/dev/null 2>&1 || true
+  else
+    kill_process_group "$cmd_pid"
   fi
 
-  # Clean up orphaned processes in the workspace (only in non-systemd fallback mode)
-  if [ "$use_systemd" -eq 0 ]; then
+  # Clean up orphaned processes in the workspace (only in non-systemd fallback mode with /proc)
+  if [ "$use_systemd" -eq 0 ] && [ -d /proc ]; then
     workspace_real="$(cd "$workspace" && pwd -P)"
     after_pids="$(ls /proc 2>/dev/null | tr '\n' ' ')"
     new_pids=""

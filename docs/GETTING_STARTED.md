@@ -2,7 +2,7 @@
 
 ## Quickstart (2 minutes)
 
-Run these two commands in any Linux terminal or WSL2 environment with Node.js >= 22.5.0 (24+ recommended) and at least one authenticated AI CLI (`claude`, `codex`, `opencode`, or `agy`):
+Run these two commands in any Linux, macOS, or WSL2 terminal with Node.js >= 22.5.0 (24+ recommended) and at least one authenticated AI CLI (`claude`, `codex`, `opencode`, or `agy`):
 
 ```bash
 npm install -g @akashpandey/agent-relay
@@ -57,10 +57,11 @@ Your assistant delegates the task, streams progress to `http://localhost:4242`, 
 
 ### 1. Prerequisites
 
-Use Linux, or Linux inside WSL2. Linux is covered by CI; verify WSL2 on your
-machine. Native Windows and macOS are not validated targets: wrappers use Linux
-utilities including `setsid`, `timeout`, and `/proc`. On Windows, install Node
-and your provider inside WSL and run these commands in that Linux terminal.
+Use Linux, macOS, or Linux inside WSL2. Both Linux and macOS are covered by CI;
+verify WSL2 on your machine. Native Windows is not a validated target — on
+Windows, install Node and your provider inside WSL and run these commands in
+that Linux terminal. On macOS, run the native Node dashboard (`agent-dashboard`)
+rather than Docker (Docker Desktop on macOS cannot mount host `/proc`).
 
 - [Node.js](https://nodejs.org/en/download) **24+** is recommended and used in
   CI. The declared minimum is 22.5.0; the Docker dashboard uses Node 22. Docker

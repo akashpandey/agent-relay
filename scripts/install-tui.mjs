@@ -50,9 +50,16 @@ function displayPath(val) {
 
 function checkCommand(command) {
   const mode = fs.constants.X_OK;
-  return (process.env.PATH || '').split(path.delimiter).some(dir => {
+  const home = process.env.HOME || os.homedir();
+  const dirs = [
+    ...(process.env.PATH || '').split(path.delimiter),
+    path.join(home, '.opencode', 'bin'),
+    path.join(home, '.local', 'bin'),
+  ];
+  return dirs.some(dir => {
+    if (!dir) return false;
     try {
-      const candidate = path.join(dir || '.', command);
+      const candidate = path.join(dir, command);
       fs.accessSync(candidate, mode);
       return fs.statSync(candidate).isFile();
     } catch {
@@ -212,7 +219,12 @@ ${c.dim}Interactive Setup Wizard & Environment Configurator${c.reset}
   }
 
   // 3. Dashboard Deployment Option
-  const dockerAvailable = spawnSync('docker', ['info'], { stdio: 'ignore' }).status === 0;
+  // Docker dashboard mounts host /proc (Linux-only) and requires docker-compose.yml
+  // (npm global installs ship docker-compose.sample.yml, so default to native Node).
+  const dockerAvailable =
+    process.platform === 'linux' &&
+    fs.existsSync(path.join(repoDir, 'docker-compose.yml')) &&
+    spawnSync('docker', ['info'], { stdio: 'ignore' }).status === 0;
   const dashboardChoices = [];
   if (dockerAvailable) {
     dashboardChoices.push({
@@ -222,7 +234,11 @@ ${c.dim}Interactive Setup Wizard & Environment Configurator${c.reset}
     });
   }
   dashboardChoices.push(
-    { id: 'background', name: 'Background Node Process', desc: 'Runs agent-dashboard in background using native Node.js' },
+    {
+      id: 'background',
+      name: dockerAvailable ? 'Background Node Process' : 'Background Node Process (Recommended)',
+      desc: 'Runs agent-dashboard in background using native Node.js',
+    },
     { id: 'manual', name: 'Manual / Skip', desc: 'Do not start dashboard now (run `relay dashboard` later)' }
   );
 

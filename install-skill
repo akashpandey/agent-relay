@@ -51,7 +51,7 @@ for target in \
   fi
   warn_symlink "$target" "$source_dir"
   mkdir -p "$(dirname -- "$target")"
-  ln -sfnT "$source_dir" "$target"
+  ln -sfn "$source_dir" "$target"
   log "Installed skill: $target -> $source_dir"
 done
 
