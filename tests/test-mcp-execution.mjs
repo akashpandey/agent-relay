@@ -11,7 +11,7 @@ import { DatabaseSync } from 'node:sqlite';
 const root = path.resolve(import.meta.dirname, '..');
 
 async function fixture(fn) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-mcp-'));
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'relay-mcp-')));
   const logs = path.join(dir, 'logs');
   const bin = path.join(dir, 'bin');
   const workspace = path.join(dir, 'fitschool-worktrees', 'feature');
