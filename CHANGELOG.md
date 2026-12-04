@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.13.0] - 2026-12-04
+
+### Added
+
+- `relay --version` (`-v`) to print the installed version locally (zero network).
+- `relay update [--check]` to check npm on demand (no background phone-home) and update npm global installs via `npm install -g @akashpandey/agent-relay@latest` or git checkouts via `git pull --ff-only && ./install-skill --quiet`. Documented in `docs/GETTING_STARTED.md` and covered in `tests/test-install.mjs`.
+
 ## [1.12.0] - 2026-12-04
 
 ### Added

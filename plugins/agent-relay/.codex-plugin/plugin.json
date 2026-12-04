@@ -1,6 +1,6 @@
 {
   "name": "agent-relay",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "description": "Delegate, inspect, continue, and hand off local coding-agent tasks.",
   "author": {
     "name": "Akash Pandey"
