@@ -283,12 +283,8 @@ ${c.dim}Interactive Setup Wizard & Environment Configurator${c.reset}
     flags.push('--no-dashboard');
   }
 
-  // Execute skill link and MCP registration
-  const installSkillScript = path.join(repoDir, 'install-skill');
-  console.log(`• Linking skills...`);
-  spawnSync(installSkillScript, [], { cwd: repoDir, stdio: 'inherit' });
-
-  // Execute relay install CLI internally with selected arguments
+  // Execute relay install CLI internally with selected arguments (which also
+  // invokes install-skill once, scoped to AGENT_RELAY_SELECTED_PROVIDERS).
   const agentCliScript = path.join(repoDir, 'scripts', 'agent-cli.mjs');
   const tuiEnv = {
     ...process.env,

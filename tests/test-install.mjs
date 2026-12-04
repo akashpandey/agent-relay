@@ -148,7 +148,7 @@ test('unreadable existing config is reported, not overwritten', () => {
   }
 });
 
-test('AGENT_RELAY_SELECTED_PROVIDERS restricts MCP registration to the selected harnesses', () => {
+test('AGENT_RELAY_SELECTED_PROVIDERS restricts MCP registration and skill symlinks to the selected harnesses', () => {
   const fixture = testEnv(['opencode', 'claude']);
   const env = { ...fixture.env, AGENT_RELAY_SELECTED_PROVIDERS: 'opencode' };
   try {
@@ -158,7 +158,25 @@ test('AGENT_RELAY_SELECTED_PROVIDERS restricts MCP registration to the selected 
     // Providers excluded by the harness selection are treated as not detected.
     assert.match(result.stdout, /claude: not found on PATH, skipped/);
     assert.equal(fs.existsSync(path.join(fixture.home, '.claude.json')), false);
+    assert.equal(fs.existsSync(path.join(fixture.home, '.claude', 'skills', 'agent-relay')), false);
+    assert.equal(fs.lstatSync(path.join(fixture.home, '.config', 'opencode', 'skills', 'agent-relay')).isSymbolicLink(), true);
     assert.equal(JSON.parse(fs.readFileSync(path.join(fixture.home, '.config', 'opencode', 'opencode.json'))).mcp['agent-relay'].enabled, true);
+  } finally {
+    fs.rmSync(fixture.dir, { recursive: true, force: true });
+  }
+});
+
+test('empty AGENT_RELAY_SELECTED_PROVIDERS skips all providers and skill symlinks', () => {
+  const fixture = testEnv(['opencode', 'claude']);
+  const env = { ...fixture.env, AGENT_RELAY_SELECTED_PROVIDERS: '' };
+  try {
+    const result = runInstall(env);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /opencode: not found on PATH, skipped/);
+    assert.match(result.stdout, /claude: not found on PATH, skipped/);
+    assert.equal(fs.existsSync(path.join(fixture.home, '.claude.json')), false);
+    assert.equal(fs.existsSync(path.join(fixture.home, '.claude', 'skills', 'agent-relay')), false);
+    assert.equal(fs.existsSync(path.join(fixture.home, '.config', 'opencode', 'skills', 'agent-relay')), false);
   } finally {
     fs.rmSync(fixture.dir, { recursive: true, force: true });
   }

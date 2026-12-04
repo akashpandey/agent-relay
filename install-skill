@@ -36,14 +36,9 @@ warn_symlink() {
   fi
 }
 
-# 1. Install skills
-for target in \
-  "$HOME/.agents/skills/agent-relay" \
-  "$HOME/.claude/skills/agent-relay" \
-  "$HOME/.gemini/skills/agent-relay" \
-  "$HOME/.gemini/antigravity/skills/agent-relay" \
-  "$HOME/.config/opencode/skills/agent-relay" \
-  "$HOME/.codex/skills/agent-relay"; do
+# 1. Install skills (scoped to AGENT_RELAY_SELECTED_PROVIDERS when set by TUI)
+link_skill() {
+  target="$1"
   if [ -e "$target" ] && [ ! -L "$target" ]; then
     backup="$target.pre-relay-backup"
     echo "Backed up non-symlink directory: $target -> $backup"
@@ -53,7 +48,43 @@ for target in \
   mkdir -p "$(dirname -- "$target")"
   ln -sfn "$source_dir" "$target"
   log "Installed skill: $target -> $source_dir"
-done
+}
+
+if [ "${AGENT_RELAY_SELECTED_PROVIDERS+x}" = "x" ]; then
+  selected_csv=",$AGENT_RELAY_SELECTED_PROVIDERS,"
+  has_any=0
+  case "$selected_csv" in *,claude,*)
+    link_skill "$HOME/.claude/skills/agent-relay"
+    has_any=1
+    ;;
+  esac
+  case "$selected_csv" in *,codex,*)
+    link_skill "$HOME/.codex/skills/agent-relay"
+    has_any=1
+    ;;
+  esac
+  case "$selected_csv" in *,opencode,*)
+    link_skill "$HOME/.config/opencode/skills/agent-relay"
+    has_any=1
+    ;;
+  esac
+  case "$selected_csv" in *,agy,*|*,antigravity,*)
+    link_skill "$HOME/.gemini/skills/agent-relay"
+    link_skill "$HOME/.gemini/antigravity/skills/agent-relay"
+    has_any=1
+    ;;
+  esac
+  if [ "$has_any" -eq 1 ]; then
+    link_skill "$HOME/.agents/skills/agent-relay"
+  fi
+else
+  link_skill "$HOME/.agents/skills/agent-relay"
+  link_skill "$HOME/.claude/skills/agent-relay"
+  link_skill "$HOME/.gemini/skills/agent-relay"
+  link_skill "$HOME/.gemini/antigravity/skills/agent-relay"
+  link_skill "$HOME/.config/opencode/skills/agent-relay"
+  link_skill "$HOME/.codex/skills/agent-relay"
+fi
 
 # 2. Install CLI binaries into ~/.local/bin
 mkdir -p "$HOME/.local/bin"

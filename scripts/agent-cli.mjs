@@ -356,7 +356,7 @@ async function installRelay(argv) {
     process.exit(2);
   }
 
-  const envSelected = process.env.AGENT_RELAY_SELECTED_PROVIDERS
+  const envSelected = process.env.AGENT_RELAY_SELECTED_PROVIDERS !== undefined
     ? new Set(process.env.AGENT_RELAY_SELECTED_PROVIDERS.split(',').map(s => s.trim()).filter(Boolean))
     : null;
   const detected = new Set(
