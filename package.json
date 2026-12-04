@@ -1,7 +1,7 @@
 {
   "name": "@akashpandey/agent-relay",
   "version": "1.10.2",
-  "description": "Pass the baton between Claude Code, Codex, Antigravity, and OpenCode with a single Unix command.",
+  "description": "Local MCP server & CLI for delegating coding tasks and rate-limit handoffs between Claude Code, Codex, OpenCode, and Antigravity — with a live dashboard.",
   "type": "module",
   "license": "MIT",
   "author": "Akash Pandey",

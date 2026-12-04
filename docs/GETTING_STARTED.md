@@ -51,7 +51,7 @@ You do **not** need to open other terminals or type wrapper commands manually. Y
 
 Your assistant delegates the task, streams progress to `http://localhost:4242`, waits for the real verification result (pass, fail, or blocked), and reports back directly in your chat.
 
-*(Prefer direct scripting or terminal usage? You can also run commands directly like `relay claude "task"`. See [Usage](../README.md#usage) in the README).*
+*(Prefer direct scripting or terminal usage? You can also run commands directly like `relay claude "task"`. See [Usage](./REFERENCE.md#usage) in the reference).*
 
 ---
 
@@ -201,7 +201,7 @@ An empty dashboard before your first run is normal.
 
 ### 6. Optional harness integration
 
-For task-based model selection, see [Task routing](../README.md#task-routing).
+For task-based model selection, see [Task routing](./REFERENCE.md#task-routing).
 `relay config init` creates a repository rules file; `relay config init --global`
 creates a personal fallback if `relay install` has not already created one.
 Edit the generated provider and model choices before using them.
