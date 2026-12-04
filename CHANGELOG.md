@@ -2,6 +2,26 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.11.0] - 2026-12-04
+
+### Added
+
+- Native **macOS** support validated in CI (`macos-latest` alongside `ubuntu-latest`):
+  - Portable session/process-group launch (`setsid` → `perl` `POSIX::setsid()` fallback), `timeout`/`gtimeout` detection, portable process-group cleanup, and `/proc` guards in `scripts/wrapper-lib.sh`.
+  - Portable `ln -sfn` skill symlinking in `install-skill` (replacing GNU-only `ln -sfnT`).
+
+### Fixed
+
+- Installer TUI (`scripts/install-tui.mjs`) and `relay install` (`scripts/agent-cli.mjs`) for npm global installs and macOS:
+  - Only offers Docker dashboard on Linux when `docker-compose.yml` exists; defaults to native `Background Node Process (Recommended)` on npm installs and macOS.
+  - Harness auto-detection now checks `~/.opencode/bin` and `~/.local/bin` in addition to `PATH`.
+  - Removed duplicate `install-skill` execution during TUI setup, scoped skill symlinks to `AGENT_RELAY_SELECTED_PROVIDERS` when set by the TUI, and fixed empty selection handling.
+- Resolved `os.tmpdir()` symlinks in `tests/test-mcp-execution.mjs` for macOS compatibility and replaced regex tag-stripping in `tests/test-terminal-format.mjs` (resolving CodeQL alert #3).
+
+### Changed
+
+- Refreshed `README.md` with `demo.gif` above the fold, npm badges, and concise quickstart; moved deep CLI/MCP/wrapper reference into `docs/REFERENCE.md` and updated `package.json` description.
+
 ## [1.10.2] - 2026-12-03
 
 ### Fixed

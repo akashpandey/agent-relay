@@ -167,7 +167,7 @@ but retries and multi-step planning still belong to the caller.
 
 These wrappers assume the backing CLIs are already installed on the host:
 
-- Linux, or Linux inside WSL2 (verify on your machine). Native Windows and macOS are not validated; wrappers use Linux utilities.
+- Linux, macOS, or Linux inside WSL2 (Linux and macOS are covered by CI; verify WSL2 on your machine). Native Windows is not validated.
 - Node.js 24+ is recommended and used in CI; the declared minimum is 22.5.0. The dashboard image uses Node 22.
 - At least one authenticated provider CLI: `opencode`, `agy`, `claude`, or `codex`, discovered through PATH. Executable paths can be overridden; see the getting-started guide.
 
@@ -813,7 +813,7 @@ wrapper types clean this up automatically:
    service with `KillMode=control-group` and `RuntimeMaxSec`. Stopping that
    unit kills every descendant, including a daemonized process that changes
    directory. The wrapper also stops it on `EXIT`, `INT`, `TERM`, or `HUP`.
-2. Without a user systemd manager, the wrapper falls back to `setsid`,
+2. Without a user systemd manager, the wrapper falls back to `setsid` (or `perl` `POSIX::setsid()` on macOS),
    process-group termination, and its workspace-based `/proc` scan. That
    fallback can miss a process that both daemonizes and changes directory.
 
