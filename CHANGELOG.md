@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.11.1] - 2026-12-04
+
+### Fixed
+
+- Installer `Next steps:` (`scripts/agent-cli.mjs`) now recommends prompting your AI assistant in plain English instead of running `relay <provider>` manually, removes the duplicate completion prompt in `scripts/install-tui.mjs`, and clarifies that `~/.config/agent-relay/routing.json` is optional.
+- Updated `docs/GETTING_STARTED.md` and `docs/REFERENCE.md` to match the in-chat workflow and optional routing explanation.
+
 ## [1.11.0] - 2026-12-04
 
 ### Added

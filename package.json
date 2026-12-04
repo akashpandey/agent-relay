@@ -1,6 +1,6 @@
 {
   "name": "@akashpandey/agent-relay",
-  "version": "1.11.0",
+  "version": "1.11.1",
   "description": "Local MCP server & CLI for delegating coding tasks and rate-limit handoffs between Claude Code, Codex, OpenCode, and Antigravity — with a live dashboard.",
   "type": "module",
   "license": "MIT",
