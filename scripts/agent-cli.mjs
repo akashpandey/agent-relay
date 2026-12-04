@@ -42,7 +42,9 @@ function usage() {
   ${cmdName} init [--tui]
   ${cmdName} config init [--global]
   ${cmdName} install [--tui] [--dashboard|--no-dashboard] [--hooks|--no-hooks]
+  ${cmdName} update [--check]
   ${cmdName} uninstall [--dry-run] [--purge] [--yes]
+  ${cmdName} --version
   ${cmdName} mcp install
   ${cmdName} workspaces
   ${cmdName} doctor
@@ -571,6 +573,90 @@ async function uninstallRelay(argv) {
   console.log('  npm uninstall -g @akashpandey/agent-relay');
 }
 
+function readPackageMeta() {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(repoDir, 'package.json'), 'utf8'));
+    return { name: pkg.name || '@akashpandey/agent-relay', version: pkg.version || '0.0.0' };
+  } catch {
+    return { name: '@akashpandey/agent-relay', version: '0.0.0' };
+  }
+}
+
+function compareSemver(a, b) {
+  const pa = String(a).replace(/^v/, '').split('-')[0].split('.').map(n => parseInt(n, 10) || 0);
+  const pb = String(b).replace(/^v/, '').split('-')[0].split('.').map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const diff = (pa[i] || 0) - (pb[i] || 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+async function updateRelay(argv) {
+  const validFlags = ['--check'];
+  const invalid = argv.filter(arg => !validFlags.includes(arg));
+  if (invalid.length) {
+    console.error(`Usage: ${cmdName} update [--check]`);
+    process.exit(2);
+  }
+  const checkOnly = argv.includes('--check');
+  const { name, version: current } = readPackageMeta();
+  const registryUrl = process.env.AGENT_RELAY_NPM_REGISTRY_URL || `https://registry.npmjs.org/${name}/latest`;
+
+  let latest;
+  try {
+    const res = await fetch(registryUrl, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    latest = data?.version;
+    if (!latest) throw new Error('missing version field');
+  } catch (err) {
+    console.error(`${cmdName}: failed to check for updates (${err.message})`);
+    process.exitCode = 1;
+    return;
+  }
+
+  const isGitCheckout = fs.existsSync(path.join(repoDir, '.git'));
+  if (compareSemver(current, latest) >= 0) {
+    console.log(`agent-relay v${current} is up to date (latest: v${latest}).`);
+    return;
+  }
+
+  console.log(`Update available: v${current} -> v${latest}`);
+  if (checkOnly) {
+    console.log(isGitCheckout
+      ? `Run \`${cmdName} update\` (or \`git pull --ff-only\` in ${repoDir}) to update.`
+      : `Run \`${cmdName} update\` (or \`npm install -g ${name}@latest\`) to update.`);
+    return;
+  }
+
+  if (isGitCheckout) {
+    console.log(`Updating git checkout in ${repoDir}...`);
+    const pull = spawnSync('git', ['pull', '--ff-only'], { cwd: repoDir, stdio: 'inherit' });
+    if (pull.status !== 0) {
+      console.error(`${cmdName}: git pull failed`);
+      process.exitCode = pull.status || 1;
+      return;
+    }
+    spawnSync(path.join(repoDir, 'install-skill'), ['--quiet'], { cwd: repoDir, stdio: 'inherit' });
+    console.log('✓ Updated. Restart your dashboard and AI harnesses to pick up changes.');
+    return;
+  }
+
+  console.log(`Installing ${name}@latest...`);
+  const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+  const res = spawnSync(npmCmd, ['install', '-g', `${name}@latest`], { stdio: 'inherit' });
+  if (res.status !== 0) {
+    console.error(`${cmdName}: npm install failed`);
+    process.exitCode = res.status || 1;
+    return;
+  }
+  console.log(`✓ Updated to v${latest}. Restart your dashboard and AI harnesses to pick up changes.`);
+}
+
 function latestRun(workspaceArg = null) {
   const workspace = resolveWorkspace(workspaceArg);
   if (workspaceArg && workspaceArg !== 'all' && !workspace) throw new Error('unknown workspace: ' + workspaceArg);
@@ -754,8 +840,19 @@ if (args[0] === 'init') {
   process.exit(0);
 }
 
+if (args[0] === '--version' || args[0] === '-v' || args[0] === 'version') {
+  const { version } = readPackageMeta();
+  console.log(`agent-relay v${version}`);
+  process.exit(0);
+}
+
 if (args[0] === 'install') {
   await installRelay(args.slice(1));
+  process.exit(process.exitCode || 0);
+}
+
+if (args[0] === 'update') {
+  await updateRelay(args.slice(1));
   process.exit(process.exitCode || 0);
 }
 

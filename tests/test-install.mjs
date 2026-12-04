@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
 
 const root = path.resolve(import.meta.dirname, '..');
 const cli = path.join(root, 'scripts', 'agent-cli.mjs');
@@ -276,5 +280,41 @@ test('relay uninstall removes symlinks, MCP entries, and hooks while preserving 
     assert.equal(fs.existsSync(path.join(fixture.home, '.config', 'agent-relay')), false);
   } finally {
     fs.rmSync(fixture.dir, { recursive: true, force: true });
+  }
+});
+
+test('relay --version prints package version and relay update --check compares against registry', async () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  const ver = spawnSync(process.execPath, [cli, '--version'], { encoding: 'utf8' });
+  assert.equal(ver.status, 0, ver.stderr);
+  assert.equal(ver.stdout.trim(), `agent-relay v${pkg.version}`);
+
+  const shortVer = spawnSync(process.execPath, [cli, '-v'], { encoding: 'utf8' });
+  assert.equal(shortVer.status, 0, shortVer.stderr);
+  assert.equal(shortVer.stdout.trim(), `agent-relay v${pkg.version}`);
+
+  let servedVersion = pkg.version;
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ version: servedVersion }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const registryUrl = `http://127.0.0.1:${port}/latest`;
+  try {
+    const upToDate = await execFileAsync(process.execPath, [cli, 'update', '--check'], {
+      env: { ...process.env, AGENT_RELAY_NPM_REGISTRY_URL: registryUrl },
+      encoding: 'utf8',
+    });
+    assert.match(upToDate.stdout, /is up to date/);
+
+    servedVersion = '99.0.0';
+    const outdated = await execFileAsync(process.execPath, [cli, 'update', '--check'], {
+      env: { ...process.env, AGENT_RELAY_NPM_REGISTRY_URL: registryUrl },
+      encoding: 'utf8',
+    });
+    assert.match(outdated.stdout, new RegExp(`Update available: v${pkg.version.replace(/\./g, '\\.')} -> v99\\.0\\.0`));
+  } finally {
+    await new Promise(resolve => server.close(resolve));
   }
 });

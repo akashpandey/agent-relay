@@ -226,9 +226,19 @@ docker compose up -d
 docker compose logs --tail=50 agent-dashboard
 ```
 
-To update an npm install: `npm install -g @akashpandey/agent-relay@latest`,
-then rerun `relay install` and restart the dashboard and harnesses. To update
-a Git checkout:
+### Updating
+
+Check your installed version or update on demand (zero background phone-home):
+
+```bash
+relay --version         # print installed version
+relay update --check    # check npm for a newer release without installing
+relay update            # install latest npm release (or git pull on a git checkout)
+```
+
+Restart the dashboard and your AI harnesses after updating. You can also update
+an npm install manually via `npm install -g @akashpandey/agent-relay@latest`, or
+update a Git checkout directly:
 
 ```bash
 cd "$HOME/agent-relay"
