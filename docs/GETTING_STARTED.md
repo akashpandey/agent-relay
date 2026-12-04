@@ -2,7 +2,7 @@
 
 ## Quickstart (2 minutes)
 
-Run these two commands in any Linux terminal or WSL2 environment with Node.js 24+ and at least one authenticated AI CLI (`claude`, `codex`, `opencode`, or `agy`):
+Run these two commands in any Linux terminal or WSL2 environment with Node.js >= 22.5.0 (24+ recommended) and at least one authenticated AI CLI (`claude`, `codex`, `opencode`, or `agy`):
 
 ```bash
 npm install -g @akashpandey/agent-relay

@@ -55,7 +55,7 @@ Then stay in the AI chat you're already using and prompt naturally:
 
 ## Supported CLIs
 
-Install and log in to **at least one** of the following (Node.js `>= 22.5.0` required):
+Install and log in to **at least one** of the following (**Linux / WSL2**, Node.js `>= 22.5.0`, 24+ recommended):
 
 | Provider | CLI | Wrapper | Best for |
 |---|---|---|---|
