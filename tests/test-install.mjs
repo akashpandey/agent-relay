@@ -212,3 +212,69 @@ test('relay install detects opencode in ~/.opencode/bin even when not on PATH', 
     fs.rmSync(fixture.dir, { recursive: true, force: true });
   }
 });
+
+test('relay uninstall removes symlinks, MCP entries, and hooks while preserving unrelated config', () => {
+  const fixture = testEnv(['opencode', 'agy', 'claude', 'codex']);
+  const env = { ...fixture.env, AGENT_RELAY_SKIP_STOP_DASHBOARD: '1' };
+  try {
+    fs.mkdirSync(path.join(fixture.home, '.claude'), { recursive: true });
+    fs.mkdirSync(path.join(fixture.home, '.codex'), { recursive: true });
+    fs.mkdirSync(path.join(fixture.home, '.config', 'opencode'), { recursive: true });
+    fs.mkdirSync(path.join(fixture.home, '.gemini', 'antigravity-cli'), { recursive: true });
+    // Pre-populate unrelated MCP servers & hooks to ensure uninstall preserves them
+    fs.writeFileSync(path.join(fixture.home, '.claude.json'), JSON.stringify({ mcpServers: { keepme: { command: '/bin/keep' } } }));
+    fs.writeFileSync(path.join(fixture.home, '.claude', 'settings.json'), JSON.stringify({
+      hooks: { SessionStart: [{ matcher: 'startup', hooks: [{ type: 'command', command: 'echo keep' }] }] },
+    }));
+    fs.writeFileSync(path.join(fixture.home, '.config', 'opencode', 'opencode.json'), JSON.stringify({ mcp: { keepme: { type: 'local' } } }));
+    fs.writeFileSync(path.join(fixture.home, '.gemini', 'antigravity-cli', 'mcp_config.json'), JSON.stringify({ mcpServers: { keepme: { command: '/bin/keep' } } }));
+    fs.writeFileSync(path.join(fixture.home, '.codex', 'config.toml'), '[mcp_servers.keepme]\ncommand = "/bin/keep"\n');
+    // Also create a real skill dir that install-skill will back up and uninstall should restore
+    const codexSkill = path.join(fixture.home, '.codex', 'skills', 'agent-relay');
+    fs.mkdirSync(codexSkill, { recursive: true });
+    fs.writeFileSync(path.join(codexSkill, 'mine.md'), 'keep', 'utf8');
+
+    const installed = runInstall(env, ['--hooks']);
+    assert.equal(installed.status, 0, installed.stderr);
+
+    // Dry run should not modify anything
+    const dry = spawnSync(process.execPath, [cli, 'uninstall', '--dry-run'], { env, encoding: 'utf8' });
+    assert.equal(dry.status, 0, dry.stderr);
+    assert.match(dry.stdout, /Uninstall summary \(dry run\)/);
+    assert.equal(fs.lstatSync(path.join(fixture.home, '.local', 'bin', 'relay')).isSymbolicLink(), true);
+
+    // Real uninstall (without --purge keeps ~/.config/agent-relay)
+    const removed = spawnSync(process.execPath, [cli, 'uninstall', '--yes'], { env, encoding: 'utf8' });
+    assert.equal(removed.status, 0, removed.stderr);
+    assert.equal(fs.existsSync(path.join(fixture.home, '.local', 'bin', 'relay')), false);
+    assert.equal(fs.existsSync(path.join(fixture.home, '.claude', 'skills', 'agent-relay')), false);
+    // Backup restored for codex skill dir
+    assert.equal(fs.lstatSync(codexSkill).isSymbolicLink(), false);
+    assert.equal(fs.readFileSync(path.join(codexSkill, 'mine.md'), 'utf8'), 'keep');
+    // Unrelated MCP entries & hooks preserved; agent-relay entries removed
+    const claudeCfg = JSON.parse(fs.readFileSync(path.join(fixture.home, '.claude.json'), 'utf8'));
+    assert.equal('agent-relay' in claudeCfg.mcpServers, false);
+    assert.equal(claudeCfg.mcpServers.keepme.command, '/bin/keep');
+    const claudeSettings = JSON.parse(fs.readFileSync(path.join(fixture.home, '.claude', 'settings.json'), 'utf8'));
+    assert.equal(claudeSettings.hooks.SessionStart.length, 1);
+    assert.equal(claudeSettings.hooks.SessionStart[0].hooks[0].command, 'echo keep');
+    const opencodeCfg = JSON.parse(fs.readFileSync(path.join(fixture.home, '.config', 'opencode', 'opencode.json'), 'utf8'));
+    assert.equal('agent-relay' in opencodeCfg.mcp, false);
+    assert.ok(opencodeCfg.mcp.keepme);
+    const agyCfg = JSON.parse(fs.readFileSync(path.join(fixture.home, '.gemini', 'antigravity-cli', 'mcp_config.json'), 'utf8'));
+    assert.equal('agent-relay' in agyCfg.mcpServers, false);
+    assert.ok(agyCfg.mcpServers.keepme);
+    const codexToml = fs.readFileSync(path.join(fixture.home, '.codex', 'config.toml'), 'utf8');
+    assert.doesNotMatch(codexToml, /mcp_servers\.agent_relay/);
+    assert.match(codexToml, /\[mcp_servers\.keepme\]/);
+    // Config dir kept without --purge
+    assert.equal(fs.existsSync(path.join(fixture.home, '.config', 'agent-relay')), true);
+
+    // --purge removes ~/.config/agent-relay
+    const purged = spawnSync(process.execPath, [cli, 'uninstall', '--purge', '--yes'], { env, encoding: 'utf8' });
+    assert.equal(purged.status, 0, purged.stderr);
+    assert.equal(fs.existsSync(path.join(fixture.home, '.config', 'agent-relay')), false);
+  } finally {
+    fs.rmSync(fixture.dir, { recursive: true, force: true });
+  }
+});

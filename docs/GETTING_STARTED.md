@@ -243,12 +243,25 @@ Resolve local changes if Git refuses the pull. Review sample Compose changes
 without overwriting your customized file. Build completes before replacement.
 Back up configuration, logs, and data before updating either way.
 
-To uninstall, stop active tasks and run `docker compose down` (or Ctrl+C for
-the foreground dashboard). Remove only `~/.local/bin` symlinks pointing into
-this checkout and skill links printed by the installer. Uninstall plugins and
-remove relay MCP entries, then restart harnesses. Remove workspace config if
-unwanted. Save wanted logs/data before deleting the checkout; Compose down
-preserves these folders.
+### Uninstalling
+
+Run `relay uninstall` to stop the dashboard, remove skill and `~/.local/bin`
+symlinks (restoring any `.pre-relay-backup` directories), remove `agent-relay`
+MCP entries across detected harnesses without touching other servers, and remove
+the optional Claude Code `SessionStart` hook:
+
+```bash
+relay uninstall --dry-run   # preview what will be removed
+relay uninstall             # remove symlinks, MCP entries, and hooks
+relay uninstall --purge     # also remove ~/.config/agent-relay
+npm uninstall -g @akashpandey/agent-relay
+```
+
+If you installed native harness plugins separately, remove them via
+`claude plugin uninstall agent-relay@agent-relay` or
+`agy plugin uninstall agent-relay` (see [PLUGINS.md](PLUGINS.md)), then restart
+your harnesses. Run logs and SQLite history are preserved unless you delete them
+manually.
 
 ## Troubleshooting
 

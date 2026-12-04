@@ -42,6 +42,7 @@ function usage() {
   ${cmdName} init [--tui]
   ${cmdName} config init [--global]
   ${cmdName} install [--tui] [--dashboard|--no-dashboard] [--hooks|--no-hooks]
+  ${cmdName} uninstall [--dry-run] [--purge] [--yes]
   ${cmdName} mcp install
   ${cmdName} workspaces
   ${cmdName} doctor
@@ -418,6 +419,158 @@ async function installRelay(argv) {
   console.log(`  Routing config: ${displayPath(GLOBAL_CONFIG_PATH)} (optional — auto-picks a provider/model when you don't name one)`);
 }
 
+function removeJsonMcpEntry(filePath, rootKey, serverKey, dryRun) {
+  if (!fs.existsSync(filePath)) return 'not found';
+  let data;
+  try {
+    data = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  } catch (err) {
+    return `skipped (unreadable JSON: ${err.message})`;
+  }
+  if (!data?.[rootKey] || !(serverKey in data[rootKey])) return 'not configured';
+  if (!dryRun) {
+    delete data[rootKey][serverKey];
+    fs.writeFileSync(filePath, JSON.stringify(data, null, 2) + '\n');
+  }
+  return dryRun ? 'would remove' : 'removed';
+}
+
+function removeCodexTomlEntry(filePath, dryRun) {
+  if (!fs.existsSync(filePath)) return 'not found';
+  const original = fs.readFileSync(filePath, 'utf8');
+  const sectionRe = /\n?\[mcp_servers\.agent[_-]relay\][\s\S]*?(?=\n\[|\s*$)/g;
+  if (!sectionRe.test(original)) return 'not configured';
+  if (!dryRun) {
+    const updated = original.replace(sectionRe, '').replace(/\n{3,}/g, '\n\n').trimEnd();
+    fs.writeFileSync(filePath, updated ? `${updated}\n` : '');
+  }
+  return dryRun ? 'would remove' : 'removed';
+}
+
+function removeClaudeHook(home, dryRun) {
+  const settingsPath = path.join(home, '.claude', 'settings.json');
+  if (!fs.existsSync(settingsPath)) return 'not found';
+  let settings;
+  try {
+    settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+  } catch (err) {
+    return `skipped (unreadable JSON: ${err.message})`;
+  }
+  const entries = settings.hooks?.SessionStart;
+  if (!Array.isArray(entries)) return 'not configured';
+  const filtered = entries.filter(
+    entry => !(entry.hooks || []).some(h => typeof h?.command === 'string' && h.command.includes('agent-relay-activate.js'))
+  );
+  if (filtered.length === entries.length) return 'not configured';
+  if (!dryRun) {
+    if (filtered.length) settings.hooks.SessionStart = filtered;
+    else delete settings.hooks.SessionStart;
+    if (Object.keys(settings.hooks).length === 0) delete settings.hooks;
+    fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n');
+  }
+  return dryRun ? 'would remove' : 'removed';
+}
+
+async function uninstallRelay(argv) {
+  const validFlags = ['--dry-run', '--purge', '--yes', '-y'];
+  const invalid = argv.filter(arg => !validFlags.includes(arg));
+  if (invalid.length) {
+    console.error(`Usage: ${cmdName} uninstall [--dry-run] [--purge] [--yes]`);
+    process.exit(2);
+  }
+  const dryRun = argv.includes('--dry-run');
+  const purge = argv.includes('--purge');
+  const autoYes = argv.includes('--yes') || argv.includes('-y');
+
+  if (!dryRun && !autoYes && process.stdout.isTTY && process.stdin.isTTY) {
+    const answer = await ask(`Remove agent-relay symlinks, MCP entries, and hooks${purge ? ' (plus ~/.config/agent-relay)' : ''}? [y/N] `);
+    if (!['y', 'yes'].includes(answer.toLowerCase())) {
+      console.log('Uninstall cancelled.');
+      return;
+    }
+  }
+
+  const home = process.env.HOME || os.homedir();
+
+  // 1. Stop dashboard (unless dry-run or disabled for tests)
+  if (!dryRun && process.env.AGENT_RELAY_SKIP_STOP_DASHBOARD !== '1') {
+    if (spawnSync('docker', ['ps', '-a', '--filter', 'name=agent-relay-dashboard', '-q'], { encoding: 'utf8' }).stdout?.trim()) {
+      spawnSync('docker', ['compose', '-p', 'agent-relay', 'down'], { stdio: 'ignore' });
+    }
+    spawnSync('pkill', ['-f', 'dashboard/server.js'], { stdio: 'ignore' });
+  }
+
+  // 2. Remove skill symlinks (only symlinks; restore any .pre-relay-backup)
+  const skillPaths = [
+    path.join(home, '.agents', 'skills', 'agent-relay'),
+    path.join(home, '.claude', 'skills', 'agent-relay'),
+    path.join(home, '.gemini', 'skills', 'agent-relay'),
+    path.join(home, '.gemini', 'antigravity', 'skills', 'agent-relay'),
+    path.join(home, '.config', 'opencode', 'skills', 'agent-relay'),
+    path.join(home, '.codex', 'skills', 'agent-relay'),
+  ];
+  let removedSkills = 0;
+  for (const target of skillPaths) {
+    try {
+      if (fs.lstatSync(target).isSymbolicLink()) {
+        if (!dryRun) {
+          fs.unlinkSync(target);
+          const backup = `${target}.pre-relay-backup`;
+          if (fs.existsSync(backup)) fs.renameSync(backup, target);
+        }
+        removedSkills++;
+      }
+    } catch {}
+  }
+
+  // 3. Remove CLI symlinks from ~/.local/bin (only symlinks)
+  const cliBins = [
+    'antigravity-agent', 'claude-agent', 'codex-agent', 'opencode-agent',
+    'opencode-agent-fallback', 'agent-wait', 'agent-dashboard', 'agent-doctor',
+    'agent-relay-mcp', 'agent', 'relay',
+  ];
+  let removedBins = 0;
+  for (const bin of cliBins) {
+    const target = path.join(home, '.local', 'bin', bin);
+    try {
+      if (fs.lstatSync(target).isSymbolicLink()) {
+        if (!dryRun) fs.unlinkSync(target);
+        removedBins++;
+      }
+    } catch {}
+  }
+
+  // 4. Remove MCP server entries & Claude SessionStart hook
+  const mcpResults = {
+    claude: removeJsonMcpEntry(path.join(home, '.claude.json'), 'mcpServers', 'agent-relay', dryRun),
+    opencode: removeJsonMcpEntry(path.join(home, '.config', 'opencode', 'opencode.json'), 'mcp', 'agent-relay', dryRun),
+    agy: removeJsonMcpEntry(path.join(home, '.gemini', 'antigravity-cli', 'mcp_config.json'), 'mcpServers', 'agent-relay', dryRun),
+    codex: removeCodexTomlEntry(path.join(home, '.codex', 'config.toml'), dryRun),
+  };
+  const hookResult = removeClaudeHook(home, dryRun);
+
+  // 5. Optional --purge of ~/.config/agent-relay
+  const configDir = path.join(home, '.config', 'agent-relay');
+  let configStatus = fs.existsSync(configDir) ? 'kept (pass --purge to remove)' : 'not found';
+  if (purge && fs.existsSync(configDir)) {
+    if (!dryRun) fs.rmSync(configDir, { recursive: true, force: true });
+    configStatus = dryRun ? 'would remove' : 'removed';
+  }
+
+  const verb = dryRun ? 'Would remove' : 'Removed';
+  console.log(`\nUninstall summary${dryRun ? ' (dry run)' : ''}:`);
+  console.log(`  skill symlinks: ${verb.toLowerCase()} ${removedSkills}`);
+  console.log(`  CLI symlinks (~/.local/bin): ${verb.toLowerCase()} ${removedBins}`);
+  console.log(`  MCP (claude): ${mcpResults.claude}`);
+  console.log(`  MCP (opencode): ${mcpResults.opencode}`);
+  console.log(`  MCP (agy): ${mcpResults.agy}`);
+  console.log(`  MCP (codex): ${mcpResults.codex}`);
+  console.log(`  hooks (Claude Code): ${hookResult}`);
+  console.log(`  config (${displayPath(configDir)}): ${configStatus}`);
+  console.log('\nTo finish removing the global package, run:');
+  console.log('  npm uninstall -g @akashpandey/agent-relay');
+}
+
 function latestRun(workspaceArg = null) {
   const workspace = resolveWorkspace(workspaceArg);
   if (workspaceArg && workspaceArg !== 'all' && !workspace) throw new Error('unknown workspace: ' + workspaceArg);
@@ -603,6 +756,11 @@ if (args[0] === 'init') {
 
 if (args[0] === 'install') {
   await installRelay(args.slice(1));
+  process.exit(process.exitCode || 0);
+}
+
+if (args[0] === 'uninstall') {
+  await uninstallRelay(args.slice(1));
   process.exit(process.exitCode || 0);
 }
 
