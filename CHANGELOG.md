@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.12.0] - 2026-12-04
+
+### Added
+
+- `relay uninstall [--dry-run] [--purge] [--yes]` command (`scripts/agent-cli.mjs`) to stop the dashboard, remove skill and `~/.local/bin` symlinks (restoring any `.pre-relay-backup` directories), cleanly remove only `agent-relay` MCP entries and the optional Claude Code `SessionStart` hook without touching unrelated configs, and optionally remove `~/.config/agent-relay` with `--purge`. Documented in `docs/GETTING_STARTED.md` and covered in `tests/test-install.mjs`.
+
 ## [1.11.1] - 2026-12-04
 
 ### Fixed
