@@ -509,6 +509,8 @@ or parallel workers.
 
 ## Task routing
 
+Routing is **optional** — if you explicitly name a provider in chat (*"have Codex review this"*), routing is bypassed. When you delegate without naming a provider (e.g. *"use agent-relay to fix the SQL migration"*), agent-relay checks your routing config and automatically picks the matching provider and model for that task type.
+
 Power users can choose a provider and model by task type without putting personal
 model preferences in `AGENTS.md` or `CLAUDE.md`. Create a repository config with
 `relay config init`, or a personal global config with `relay config init --global`.

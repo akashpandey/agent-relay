@@ -415,7 +415,7 @@ async function installRelay(argv) {
   } else {
     console.log('  See docs/GETTING_STARTED.md for provider setup and verification.');
   }
-  console.log(`  Routing config: ${displayPath(GLOBAL_CONFIG_PATH)} (task-based provider & model routing)`);
+  console.log(`  Routing config: ${displayPath(GLOBAL_CONFIG_PATH)} (optional — auto-picks a provider/model when you don't name one)`);
 }
 
 function latestRun(workspaceArg = null) {
