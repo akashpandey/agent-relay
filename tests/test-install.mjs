@@ -52,7 +52,7 @@ test('relay install configures all detected providers idempotently', () => {
     assert.equal(second.status, 0, second.stderr);
     for (const provider of ['opencode', 'agy', 'claude', 'codex']) assert.match(second.stdout, new RegExp(`${provider}: skill\\+bin ok, mcp registered`));
     assert.doesNotMatch(second.stdout, /\x1b/);
-    assert.match(second.stdout, /Next steps:\n\s*relay opencode "Describe this repository in one sentence\./);
+    assert.match(second.stdout, /Next steps:\n\s*Open OpenCode \(restart it if already open\) and ask:\n\s*"Use agent-relay to have Antigravity review this repository and summarize key features\."/);
 
     const claude = JSON.parse(fs.readFileSync(path.join(fixture.home, '.claude.json')));
     const opencode = JSON.parse(fs.readFileSync(path.join(fixture.home, '.config', 'opencode', 'opencode.json')));

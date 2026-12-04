@@ -298,10 +298,7 @@ ${c.dim}Interactive Setup Wizard & Environment Configurator${c.reset}
   });
 
   if (installChild.status === 0) {
-    console.log(`\n${c.bold}${c.green}✓ Agent Relay installation completed successfully!${c.reset}`);
-    console.log(`\n${c.bold}Try delegating your first task:${c.reset}`);
-    const first = selectedHarnessIds[0] || 'claude';
-    console.log(`  ${c.cyan}relay ${first} "Review this repository and summarize key features."${c.reset}\n`);
+    console.log(`\n${c.bold}${c.green}✓ Agent Relay installation completed successfully!${c.reset}\n`);
   } else {
     console.log(`\n${c.red}Installation completed with warnings or errors (exit code: ${installChild.status}).${c.reset}\n`);
   }

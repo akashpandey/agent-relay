@@ -186,19 +186,21 @@ inside that file as host paths for grouping runs.
 
 ### 5. Confirm it's really working
 
+Restart your AI assistant (Claude Code, Codex, OpenCode, or Antigravity) so it picks up the newly registered MCP server, then ask in plain English:
+
+> *"Use agent-relay to have Codex describe this repository in one sentence. Do not edit any files."*
+
+*(Replace `Codex` with whichever provider you have authenticated.)*
+
+Refresh the dashboard at **http://localhost:4242** (if running): the delegated run should appear with the correct provider and workspace, and your assistant will report back the verified result (`accepted`, summary, verification, blockers, and incomplete work). Zero exit code alone does not prove acceptance. An empty dashboard before your first run is normal.
+
+*(Optional direct CLI smoke test — for scripting or verifying wrappers outside an AI chat):*
+
 ```bash
 cd "/absolute/path/to/your/repository"
 relay codex "Describe this repository in one sentence. Do not edit files or run commands that modify it."
 relay result --last
 ```
-
-Replace `codex` with your authenticated provider. This is a real model call;
-the no-edit request is an instruction, not an enforced security sandbox.
-Confirm the banner prints a log path under `~/agent-relay/logs`. Refresh the
-dashboard (if running): the task should appear with the correct provider and
-workspace. Open its result and inspect `accepted`, summary, verification,
-blockers, and incomplete work. Zero exit code alone does not prove acceptance.
-An empty dashboard before your first run is normal.
 
 ### 6. Optional harness integration
 

@@ -400,10 +400,18 @@ async function installRelay(argv) {
   const dashboardMode = argv.includes('--dashboard') ? 'yes' : argv.includes('--no-dashboard') ? 'no' : 'ask';
   await installDashboard(dashboardMode);
 
+  const harnessLabels = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', agy: 'Antigravity' };
+  const readyProviders = installHarnesses
+    .filter(([p]) => detected.has(p) && linksOk && mcp.get(p) === 'registered')
+    .map(([p]) => p);
+
   console.log('\nNext steps:');
-  const firstSuccess = installHarnesses.find(([p]) => detected.has(p) && linksOk && mcp.get(p) === 'registered');
-  if (firstSuccess) {
-    console.log(`  relay ${firstSuccess[0]} "Describe this repository in one sentence. Do not edit files or run commands that modify it."`);
+  if (readyProviders.length) {
+    const primary = harnessLabels[readyProviders[0]] || readyProviders[0];
+    const target = harnessLabels[readyProviders[1] || readyProviders[0]] || (readyProviders[1] || readyProviders[0]);
+    console.log(`  Open ${primary} (restart it if already open) and ask:`);
+    console.log(`    "Use agent-relay to have ${target} review this repository and summarize key features."`);
+    console.log('  Dashboard: http://localhost:4242');
   } else {
     console.log('  See docs/GETTING_STARTED.md for provider setup and verification.');
   }
