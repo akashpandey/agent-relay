@@ -33,7 +33,16 @@ const script = [
    return { formatLogLine };`,
 ].join('\n');
 const { formatLogLine } = new Function(script)();
-const strip = html => String(html ?? '').replace(/<[^>]+>/g, '');
+function strip(html) {
+  let out = '';
+  let inTag = false;
+  for (const ch of String(html ?? '')) {
+    if (ch === '<') { inTag = true; continue; }
+    if (ch === '>') { inTag = false; continue; }
+    if (!inTag) out += ch;
+  }
+  return out;
+}
 
 test('ANSI color walker renders composed SGR sequences', () => {
   const out = formatLogLine('\x1b[1;31mbold-red\x1b[0m plain');
