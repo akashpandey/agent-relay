@@ -1,0 +1,23 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "agent-relay": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "-p",
+        "@akashpandey/agent-relay@1.14.0",
+        "agent-relay-mcp"
+      ],
+      "env": {
+        "AGENT_RELAY_LOG_DIR": "${AGENT_RELAY_LOG_DIR}",
+        "AGENT_RELAY_DATA_DIR": "${AGENT_RELAY_DATA_DIR}",
+        "AGENT_RELAY_DB_PATH": "${AGENT_RELAY_DB_PATH}",
+        "AGENT_RELAY_WORKSPACES_CONFIG": "${AGENT_RELAY_WORKSPACES_CONFIG}",
+        "AGENT_RELAY_ROUTING_CONFIG": "${AGENT_RELAY_ROUTING_CONFIG}",
+        "AGENT_RELAY_CODE_ROOT": "${AGENT_RELAY_CODE_ROOT}"
+      }
+    }
+  }
+}

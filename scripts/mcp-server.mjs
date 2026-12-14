@@ -21,6 +21,14 @@ import { probeModel } from './model-probe.mjs';
 import { applyProviderEnv } from './provider-env.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
+
+function packageVersion() {
+  try {
+    return JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version || '0.0.0';
+  } catch {
+    return '0.0.0';
+  }
+}
 const repoDir = path.resolve(path.dirname(__filename), '..');
 const logsDir = process.env.AGENT_RELAY_LOG_DIR || process.env.SUBAGENT_LOG_DIR || path.join(repoDir, 'logs');
 const providers = new Set(['opencode', 'codex', 'claude', 'antigravity']);
@@ -918,7 +926,7 @@ async function handle(message) {
       result(message.id, {
         protocolVersion: message.params?.protocolVersion || '2024-11-05',
         capabilities: { tools: {} },
-        serverInfo: { name: 'agent-relay', version: '1.0.1' },
+        serverInfo: { name: 'agent-relay', version: packageVersion() },
       });
     } else if (message.method === 'tools/list') {
       result(message.id, { tools });

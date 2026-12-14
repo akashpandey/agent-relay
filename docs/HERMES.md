@@ -28,6 +28,25 @@ When `hermes` is installed, `relay install`:
 
 `relay uninstall` removes both (`relay uninstall --dry-run` previews).
 
+### As a Hermes plugin
+
+`plugins/hermes/` is a portable Agent Plugins v1 package (MCP server + skill)
+that runs the server pinned to the release with
+`npx -y -p @akashpandey/agent-relay@<version> agent-relay-mcp`. It marks the
+server `trust: untrusted`, so Hermes asks before each agent-relay tool call.
+Once it is listed in the Hermes plugin catalog:
+
+```bash
+hermes plugins install agent-relay
+hermes plugins enable agent-relay
+```
+
+If you also ran `relay install`, its `config.yaml` entry (same server name)
+replaces the package's command, so Hermes, the `relay` CLI, and the dashboard
+share one run history; the package's `untrusted` setting still applies unless
+that entry sets `trust: full`. The package skill appears as
+`agent-relay:agent-relay`, next to the `agent-relay` skill linked by `relay install`.
+
 ### Manual registration
 
 ```bash

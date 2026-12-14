@@ -2,11 +2,19 @@
 
 All notable changes to this project are documented in this file.
 
-## [Unreleased]
+## [1.14.0] - 2026-12-14
 
 ### Added
 
 - Hermes Agent support as an MCP client harness: `relay install` / `relay install --tui` detect `hermes`, register the MCP server through `hermes mcp add agent-relay` (answering its confirmation prompt and verifying with `hermes mcp get`, since a cancelled add exits 0), and link the skill into `$HERMES_HOME/skills/agent-relay` (default `~/.hermes`). `relay uninstall` removes both. Hermes is never suggested as a delegation target; a Hermes-only install tells you to add a provider CLI. Documented in `docs/HERMES.md`, covered in `tests/test-install.mjs` with a stateful fake `hermes` CLI.
+- Hermes portable plugin package (`plugins/hermes/`: Agent Plugins v1 `plugin.json`, `mcp.json`, and a committed copy of the skill) for the Hermes plugin catalog. The MCP server is pinned to this release via `npx -y -p @akashpandey/agent-relay@<version> agent-relay-mcp`, declared `trust: untrusted` so Hermes asks before each tool call, and given a 660 s tool timeout. `npm run sync:skills` now refreshes both plugin skill copies; tests enforce the version pin and skill parity.
+- Skill guidance for orchestrating from an MCP host: launch long runs with `wait: false` and poll `wait_for_run`, self-contained one-shot prompts, the spec → implement → same-session review workflow, model aliases, and not trusting a single failed probe.
+
+### Fixed
+
+- The Claude Code / Codex / Antigravity plugin MCP fallback (used when `~/.local/bin/agent-relay-mcp` is absent) ran `npx -y @akashpandey/agent-relay agent-relay-mcp`, which starts the package's default `agent-relay` CLI with `agent-relay-mcp` as an argument and exits with "unknown command". It now runs `npx -y -p @akashpandey/agent-relay agent-relay-mcp`; a test executes the fallback against a fake `npx`.
+- The MCP server reported a hard-coded `serverInfo.version` of `1.0.1`; it now reports the package version.
+- The Claude marketplace entry version (`1.4.1`) is aligned with the package version.
 
 ## [1.13.0] - 2026-12-04
 

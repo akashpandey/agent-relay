@@ -113,7 +113,12 @@ Hermes has no plugin bundle. When `hermes` is installed, `relay install`
 registers the host MCP server with `hermes mcp add agent-relay` and links the
 skill into `$HERMES_HOME/skills/agent-relay` (default `~/.hermes`);
 `relay uninstall` removes both. Hermes drives delegation but is never a
-delegation target. See [HERMES.md](HERMES.md).
+delegation target.
+
+`plugins/hermes/` is a portable Agent Plugins v1 package (`plugin.json`,
+`mcp.json`, committed `skills/`) for the Hermes plugin catalog; its MCP server
+is pinned to the release through `npx`. Check it with
+`hermes plugins validate plugins/hermes`. See [HERMES.md](HERMES.md).
 
 ## Verify, update, and remove
 

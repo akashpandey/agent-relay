@@ -254,6 +254,15 @@ When the host supports MCP, prefer the local `agent-relay-mcp` server over ad-ho
 - Use `kill_run` to safely terminate an agent process tree.
 - Use `get_run_result` / `wait_for_run` for acceptance contracts. Use `get_log_tail` / `search_log` only for diagnostics.
 
+### Orchestrating from an MCP host (Hermes Agent, Claude Code, Codex, ...)
+
+- **Do not block a host tool call on a long run.** Host tool calls time out long before most delegated tasks finish; a call that times out mid-run can leave the run orphaned or recorded as failed. Launch with `run_agent` and `wait: false`, then call `wait_for_run` repeatedly (`timeoutMs` up to 600000 per call) until it returns a result. From a shell, launch `relay ...` as a background process with its output redirected to a file.
+- **Delegated runs are one-shot and see nothing of your conversation.** Put everything in `prompt`: the workspace background, exact files, the deliverable path (have it write artifacts to a file in the repo, e.g. `docs/specs/<topic>.md`), and the acceptance check. Say "do not modify files" explicitly for review or spec tasks; delegated agents edit eagerly by default.
+- **Spec → implement → review in one session.** Have one session write a spec (read-only), implement it yourself, then resume the *same* session (`sessionId` from the result, or `continueLatest`) with "review the actual changes (git diff ...) against your spec; REVIEW ONLY — do not modify files". The reviewer knows the spec's intent, so deviations surface as concrete file:line findings.
+- **Use model aliases.** Pass aliases from `list_models` (`opus`, `sonnet`, `haiku`, `latest`), not marketing names; an unknown model fails the run.
+- **Confirm before declaring a provider broken.** A probe can report `unknown_error` while the provider CLI itself works; check with a direct minimal call to that CLI (for example `claude -p "Reply with exactly: PONG"`) before concluding that auth or the wrapper is at fault.
+- **Dashboard health is independent of delegation.** A `doctor` failure on "dashboard HTTP reachable" does not block `run_agent`.
+
 ---
 
 ## Model Selection
