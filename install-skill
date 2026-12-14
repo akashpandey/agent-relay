@@ -50,6 +50,10 @@ link_skill() {
   log "Installed skill: $target -> $source_dir"
 }
 
+# Hermes Agent reads skills from $HERMES_HOME/skills (default ~/.hermes).
+hermes_home="${HERMES_HOME:-$HOME/.hermes}"
+hermes_skill="$hermes_home/skills/agent-relay"
+
 if [ "${AGENT_RELAY_SELECTED_PROVIDERS+x}" = "x" ]; then
   selected_csv=",$AGENT_RELAY_SELECTED_PROVIDERS,"
   has_any=0
@@ -74,6 +78,11 @@ if [ "${AGENT_RELAY_SELECTED_PROVIDERS+x}" = "x" ]; then
     has_any=1
     ;;
   esac
+  case "$selected_csv" in *,hermes,*)
+    link_skill "$hermes_skill"
+    has_any=1
+    ;;
+  esac
   if [ "$has_any" -eq 1 ]; then
     link_skill "$HOME/.agents/skills/agent-relay"
   fi
@@ -84,6 +93,11 @@ else
   link_skill "$HOME/.gemini/antigravity/skills/agent-relay"
   link_skill "$HOME/.config/opencode/skills/agent-relay"
   link_skill "$HOME/.codex/skills/agent-relay"
+  # Only touch Hermes when it is installed; never create a Hermes home for
+  # users who do not run it.
+  if command -v hermes >/dev/null 2>&1 || [ -x "$HOME/.local/bin/hermes" ] || [ -d "$hermes_home" ]; then
+    link_skill "$hermes_skill"
+  fi
 fi
 
 # 2. Install CLI binaries into ~/.local/bin

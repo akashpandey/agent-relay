@@ -107,6 +107,14 @@ register the MCP server: `relay install` writes that entry to `opencode.json`. T
 npm dependency and no assumed published npm plugin. Confirm relay MCP tools
 appear; the shared skill from `./install-skill` remains available too.
 
+## Hermes Agent
+
+Hermes has no plugin bundle. When `hermes` is installed, `relay install`
+registers the host MCP server with `hermes mcp add agent-relay` and links the
+skill into `$HERMES_HOME/skills/agent-relay` (default `~/.hermes`);
+`relay uninstall` removes both. Hermes drives delegation but is never a
+delegation target. See [HERMES.md](HERMES.md).
+
 ## Verify, update, and remove
 
 Ask the harness to list workspaces using relay's `list_workspaces` tool, then

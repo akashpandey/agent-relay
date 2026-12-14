@@ -186,7 +186,7 @@ relay install
 1. **`npm install -g`** installs the unified `relay` CLI, MCP server, and provider wrappers (`claude-agent`, `codex-agent`, etc.).
 2. **`relay install`** does the rest:
    - **Wires the Skills**: Symlinks the shared `agent-relay` skill into all detected harnesses (`~/.claude/skills`, `~/.codex/skills`, `~/.gemini/skills`, etc.).
-   - **Registers MCP Tools**: Configures the `agent-relay` MCP server with Claude Code, Codex, Antigravity, and OpenCode.
+   - **Registers MCP Tools**: Configures the `agent-relay` MCP server with Claude Code, Codex, Antigravity, OpenCode, and Hermes Agent (via `hermes mcp add`; Hermes drives delegation but is not a delegation target).
    - **Optional Hook**: Offers to add a one-line Claude Code SessionStart reminder.
    - **Starts the Dashboard**: Launches the local web monitor at `http://localhost:4242` (Docker if available, or plain background process).
 

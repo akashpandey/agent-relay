@@ -64,6 +64,8 @@ Install and log in to **at least one** of the following (**Linux, macOS, or WSL2
 | **OpenCode** | `opencode` | `opencode-agent` | Multi-provider models (`openai`, `glm`, `qwen`, `deepseek`) & fallback chains |
 | **Antigravity** | `agy` | `antigravity-agent` | Gemini Flash/Pro workflows & rapid exploration |
 
+**Hermes Agent** can also drive delegation: it is an MCP client only (never a delegation target), and `relay install` registers it automatically when `hermes` is installed. See [Hermes Agent](https://github.com/akashpandey/agent-relay/blob/main/docs/HERMES.md).
+
 > **Package name note:** Install via `@akashpandey/agent-relay` (the unscoped `agent-relay` package on npm is a separate project).
 
 ---
@@ -73,6 +75,7 @@ Install and log in to **at least one** of the following (**Linux, macOS, or WSL2
 - [**Getting Started Guide**](https://github.com/akashpandey/agent-relay/blob/main/docs/GETTING_STARTED.md) — Step-by-step setup, first verified task, dashboard controls, and updates.
 - [**Full CLI, MCP & Wrapper Reference**](https://github.com/akashpandey/agent-relay/blob/main/docs/REFERENCE.md) — All CLI flags, MCP tools, `relay takeover`, session reuse, task routing, model aliases, and per-provider wrappers.
 - [**Harness Plugins**](https://github.com/akashpandey/agent-relay/blob/main/docs/PLUGINS.md) — Native plugin bundles for Claude Code, Codex, and OpenCode.
+- [**Hermes Agent**](https://github.com/akashpandey/agent-relay/blob/main/docs/HERMES.md) — Delegate from Hermes Agent through the MCP server.
 - [**Architecture**](https://github.com/akashpandey/agent-relay/blob/main/docs/ARCHITECTURE.md) — How skills, MCP, wrappers, and the local dashboard fit together.
 - [**Release Guide**](https://github.com/akashpandey/agent-relay/blob/main/docs/RELEASES.md) — Automated tag-based releases and npm publishing.
 

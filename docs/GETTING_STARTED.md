@@ -16,7 +16,7 @@ relay install --tui
 1. **`npm install -g @akashpandey/agent-relay`** — installs the unified `relay` CLI, MCP server, and provider wrappers.
 2. **`relay install`** (or `relay install --tui`) — sets up your environment end-to-end:
    - **Interactive TUI Selection**: Beautiful terminal wizard with live PATH detection, keyboard navigation, and checkbox selection.
-   - **Installs the Skill**: Automatically links the `agent-relay` skill into Claude Code, Codex, Antigravity, and OpenCode.
+   - **Installs the Skill**: Automatically links the `agent-relay` skill into Claude Code, Codex, Antigravity, OpenCode, and Hermes Agent (when installed).
    - **Registers MCP Tools**: Wires the MCP server into all detected harnesses.
    - **Claude Code SessionStart Hook**: Prompts to add an opt-in reminder so Claude knows delegation is available.
    - **Starts the Dashboard**: Offers to run the local monitor at `http://localhost:4242` (Docker if available, or plain background process).
@@ -186,7 +186,7 @@ inside that file as host paths for grouping runs.
 
 ### 5. Confirm it's really working
 
-Restart your AI assistant (Claude Code, Codex, OpenCode, or Antigravity) so it picks up the newly registered MCP server, then ask in plain English:
+Restart your AI assistant (Claude Code, Codex, OpenCode, Antigravity, or Hermes Agent) so it picks up the newly registered MCP server, then ask in plain English:
 
 > *"Use agent-relay to have Codex describe this repository in one sentence. Do not edit any files."*
 

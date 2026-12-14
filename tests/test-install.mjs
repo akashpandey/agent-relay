@@ -22,8 +22,53 @@ function testEnv(providers = []) {
     const found = spawnSync('sh', ['-c', `command -v ${command}`], { encoding: 'utf8' }).stdout.trim();
     if (found) fs.symlinkSync(found, path.join(bin, command));
   }
-  for (const provider of providers) fs.writeFileSync(path.join(bin, provider), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-  return { dir, home, bin, env: { ...process.env, HOME: home, PATH: bin } };
+  for (const provider of providers) {
+    const script = provider === 'hermes' ? FAKE_HERMES : '#!/bin/sh\nexit 0\n';
+    fs.writeFileSync(path.join(bin, provider), script, { mode: 0o755 });
+  }
+  // Never let a developer's real HERMES_HOME leak into fixtures: install-skill
+  // and uninstall would otherwise touch the real Hermes skills directory.
+  const env = { ...process.env, HOME: home, PATH: bin };
+  delete env.HERMES_HOME;
+  return { dir, home, bin, env };
+}
+
+// Stateful stand-in for the `hermes mcp get|add|remove` CLI. Like the real CLI,
+// add/remove only persist when stdin answers the confirmation prompt with "y";
+// FAKE_HERMES_ADD_NOOP=1 simulates an add that never saves (cancelled prompt).
+const FAKE_HERMES = `#!/bin/sh
+state="$HOME/.fake-hermes-mcp"
+echo "$*" >> "$HOME/.fake-hermes-calls"
+[ "$1" = mcp ] || exit 0
+action="$2"; name="$3"
+has() {
+  [ -f "$state" ] && while IFS= read -r line; do [ "$line" = "$name" ] && return 0; done < "$state"
+  return 1
+}
+case "$action" in
+  get) has && exit 0; echo "Server '$name' not found in config."; exit 1 ;;
+  add)
+    IFS= read -r answer || answer=
+    if [ "$answer" != y ] || [ "\${FAKE_HERMES_ADD_NOOP:-0}" = 1 ]; then echo Cancelled.; exit 0; fi
+    has || echo "$name" >> "$state"; exit 0 ;;
+  remove)
+    IFS= read -r answer || answer=
+    [ "$answer" = y ] || exit 0
+    : > "$state.tmp"
+    while IFS= read -r line; do [ "$line" = "$name" ] || echo "$line" >> "$state.tmp"; done < "$state"
+    mv "$state.tmp" "$state"; exit 0 ;;
+esac
+exit 0
+`;
+
+function hermesCalls(home) {
+  const file = path.join(home, '.fake-hermes-calls');
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n') : [];
+}
+
+function hermesHasRelay(home) {
+  const file = path.join(home, '.fake-hermes-mcp');
+  return fs.existsSync(file) && fs.readFileSync(file, 'utf8').split('\n').includes('agent-relay');
 }
 
 function runInstall(env, extraArgs = []) {
@@ -35,9 +80,11 @@ test('relay install skips MCP setup when no provider CLIs are present', () => {
   try {
     const result = runInstall(fixture.env);
     assert.equal(result.status, 0, result.stderr);
-    for (const provider of ['opencode', 'agy', 'claude', 'codex']) assert.match(result.stdout, new RegExp(`${provider}: not found on PATH, skipped`));
+    for (const provider of ['opencode', 'agy', 'claude', 'codex', 'hermes']) assert.match(result.stdout, new RegExp(`${provider}: not found on PATH, skipped`));
     assert.doesNotMatch(result.stdout, /\x1b/);
     assert.match(result.stdout, /Next steps:\n\s*See docs\/GETTING_STARTED\.md/);
+    // Hermes is absent (no CLI, no ~/.hermes): never create its skills directory.
+    assert.equal(fs.existsSync(path.join(fixture.home, '.hermes')), false);
     assert.equal(fs.lstatSync(path.join(fixture.home, '.local', 'bin', 'relay')).isSymbolicLink(), true);
     assert.equal(fs.lstatSync(path.join(fixture.home, '.codex', 'skills', 'agent-relay')).isSymbolicLink(), true);
     assert.equal(fs.existsSync(path.join(fixture.home, '.claude.json')), false);
@@ -48,13 +95,13 @@ test('relay install skips MCP setup when no provider CLIs are present', () => {
 });
 
 test('relay install configures all detected providers idempotently', () => {
-  const fixture = testEnv(['opencode', 'agy', 'claude', 'codex']);
+  const fixture = testEnv(['opencode', 'agy', 'claude', 'codex', 'hermes']);
   try {
     const first = runInstall(fixture.env);
     const second = runInstall(fixture.env);
     assert.equal(first.status, 0, first.stderr);
     assert.equal(second.status, 0, second.stderr);
-    for (const provider of ['opencode', 'agy', 'claude', 'codex']) assert.match(second.stdout, new RegExp(`${provider}: skill\\+bin ok, mcp registered`));
+    for (const provider of ['opencode', 'agy', 'claude', 'codex', 'hermes']) assert.match(second.stdout, new RegExp(`${provider}: skill\\+bin ok, mcp registered`));
     assert.doesNotMatch(second.stdout, /\x1b/);
     assert.match(second.stdout, /Next steps:\n\s*Open OpenCode \(restart it if already open\) and ask:\n\s*"Use agent-relay to have Antigravity review this repository and summarize key features\."/);
 
@@ -66,6 +113,11 @@ test('relay install configures all detected providers idempotently', () => {
     assert.equal(Object.keys(opencode.mcp).filter(key => key === 'agent-relay').length, 1);
     assert.equal(Object.keys(agy.mcpServers).filter(key => key === 'agent-relay').length, 1);
     assert.equal((codex.match(/\[mcp_servers\.agent_relay\]/g) || []).length, 1);
+    // Hermes: registered once via `hermes mcp add` with the stable ~/.local/bin path; re-install only checks.
+    assert.equal(hermesHasRelay(fixture.home), true);
+    const adds = hermesCalls(fixture.home).filter(call => call.startsWith('mcp add'));
+    assert.deepEqual(adds, [`mcp add agent-relay --command ${path.join(fixture.home, '.local', 'bin', 'agent-relay-mcp')}`]);
+    assert.equal(fs.lstatSync(path.join(fixture.home, '.hermes', 'skills', 'agent-relay')).isSymbolicLink(), true);
   } finally {
     fs.rmSync(fixture.dir, { recursive: true, force: true });
   }
@@ -218,7 +270,7 @@ test('relay install detects opencode in ~/.opencode/bin even when not on PATH', 
 });
 
 test('relay uninstall removes symlinks, MCP entries, and hooks while preserving unrelated config', () => {
-  const fixture = testEnv(['opencode', 'agy', 'claude', 'codex']);
+  const fixture = testEnv(['opencode', 'agy', 'claude', 'codex', 'hermes']);
   const env = { ...fixture.env, AGENT_RELAY_SKIP_STOP_DASHBOARD: '1' };
   try {
     fs.mkdirSync(path.join(fixture.home, '.claude'), { recursive: true });
@@ -245,13 +297,19 @@ test('relay uninstall removes symlinks, MCP entries, and hooks while preserving 
     const dry = spawnSync(process.execPath, [cli, 'uninstall', '--dry-run'], { env, encoding: 'utf8' });
     assert.equal(dry.status, 0, dry.stderr);
     assert.match(dry.stdout, /Uninstall summary \(dry run\)/);
+    assert.match(dry.stdout, /MCP \(hermes\): would remove/);
     assert.equal(fs.lstatSync(path.join(fixture.home, '.local', 'bin', 'relay')).isSymbolicLink(), true);
+    assert.equal(hermesHasRelay(fixture.home), true);
+    assert.equal(fs.lstatSync(path.join(fixture.home, '.hermes', 'skills', 'agent-relay')).isSymbolicLink(), true);
 
     // Real uninstall (without --purge keeps ~/.config/agent-relay)
     const removed = spawnSync(process.execPath, [cli, 'uninstall', '--yes'], { env, encoding: 'utf8' });
     assert.equal(removed.status, 0, removed.stderr);
     assert.equal(fs.existsSync(path.join(fixture.home, '.local', 'bin', 'relay')), false);
     assert.equal(fs.existsSync(path.join(fixture.home, '.claude', 'skills', 'agent-relay')), false);
+    assert.equal(fs.existsSync(path.join(fixture.home, '.hermes', 'skills', 'agent-relay')), false);
+    assert.equal(hermesHasRelay(fixture.home), false);
+    assert.match(removed.stdout, /MCP \(hermes\): removed/);
     // Backup restored for codex skill dir
     assert.equal(fs.lstatSync(codexSkill).isSymbolicLink(), false);
     assert.equal(fs.readFileSync(path.join(codexSkill, 'mine.md'), 'utf8'), 'keep');
@@ -278,6 +336,78 @@ test('relay uninstall removes symlinks, MCP entries, and hooks while preserving 
     const purged = spawnSync(process.execPath, [cli, 'uninstall', '--purge', '--yes'], { env, encoding: 'utf8' });
     assert.equal(purged.status, 0, purged.stderr);
     assert.equal(fs.existsSync(path.join(fixture.home, '.config', 'agent-relay')), false);
+  } finally {
+    fs.rmSync(fixture.dir, { recursive: true, force: true });
+  }
+});
+
+test('relay install reports a Hermes registration that did not persist as failed', () => {
+  const fixture = testEnv(['claude', 'hermes']);
+  const env = { ...fixture.env, FAKE_HERMES_ADD_NOOP: '1' };
+  try {
+    const result = runInstall(env);
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stdout, /hermes: skill\+bin ok, mcp failed: /);
+    assert.match(result.stdout, /claude: skill\+bin ok, mcp registered/);
+    assert.equal(hermesHasRelay(fixture.home), false);
+  } finally {
+    fs.rmSync(fixture.dir, { recursive: true, force: true });
+  }
+});
+
+test('relay install links the Hermes skill under HERMES_HOME when set', () => {
+  const fixture = testEnv(['hermes']);
+  const hermesHome = path.join(fixture.dir, 'custom-hermes');
+  const env = { ...fixture.env, HERMES_HOME: hermesHome };
+  try {
+    const result = runInstall(env);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(fs.lstatSync(path.join(hermesHome, 'skills', 'agent-relay')).isSymbolicLink(), true);
+    assert.equal(fs.existsSync(path.join(fixture.home, '.hermes')), false);
+
+    const removed = spawnSync(process.execPath, [cli, 'uninstall', '--yes'], { env: { ...env, AGENT_RELAY_SKIP_STOP_DASHBOARD: '1' }, encoding: 'utf8' });
+    assert.equal(removed.status, 0, removed.stderr);
+    assert.equal(fs.existsSync(path.join(hermesHome, 'skills', 'agent-relay')), false);
+  } finally {
+    fs.rmSync(fixture.dir, { recursive: true, force: true });
+  }
+});
+
+test('Hermes alone is registered but next steps ask for a provider CLI to delegate to', () => {
+  const fixture = testEnv(['hermes']);
+  try {
+    const result = runInstall(fixture.env);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /hermes: skill\+bin ok, mcp registered/);
+    assert.match(result.stdout, /Next steps:\n\s*Hermes Agent is connected, but no provider CLI was found/);
+    assert.doesNotMatch(result.stdout, /to have Hermes Agent review/);
+  } finally {
+    fs.rmSync(fixture.dir, { recursive: true, force: true });
+  }
+});
+
+test('Hermes is never suggested as the delegation target', () => {
+  const fixture = testEnv(['claude', 'hermes']);
+  try {
+    const result = runInstall(fixture.env);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Open Claude Code \(restart it if already open\) and ask:\n\s*"Use agent-relay to have Claude Code review/);
+  } finally {
+    fs.rmSync(fixture.dir, { recursive: true, force: true });
+  }
+});
+
+test('AGENT_RELAY_SELECTED_PROVIDERS=hermes registers only Hermes', () => {
+  const fixture = testEnv(['claude', 'hermes']);
+  const env = { ...fixture.env, AGENT_RELAY_SELECTED_PROVIDERS: 'hermes' };
+  try {
+    const result = runInstall(env);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /hermes: skill\+bin ok, mcp registered/);
+    assert.match(result.stdout, /claude: not found on PATH, skipped/);
+    assert.equal(fs.existsSync(path.join(fixture.home, '.claude.json')), false);
+    assert.equal(fs.existsSync(path.join(fixture.home, '.claude', 'skills', 'agent-relay')), false);
+    assert.equal(fs.lstatSync(path.join(fixture.home, '.hermes', 'skills', 'agent-relay')).isSymbolicLink(), true);
   } finally {
     fs.rmSync(fixture.dir, { recursive: true, force: true });
   }

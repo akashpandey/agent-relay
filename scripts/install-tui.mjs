@@ -73,6 +73,7 @@ const HARNESSES = [
   { id: 'codex', name: 'OpenAI Codex', bin: 'codex', desc: 'OpenAI Codex CLI' },
   { id: 'opencode', name: 'OpenCode', bin: 'opencode', desc: 'OpenCode multi-provider harness' },
   { id: 'agy', name: 'Antigravity CLI', bin: 'agy', desc: 'Google Gemini Antigravity CLI' },
+  { id: 'hermes', name: 'Hermes Agent', bin: 'hermes', desc: 'Nous Research Hermes Agent (delegates to the CLIs above via MCP)' },
 ];
 
 /**

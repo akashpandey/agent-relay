@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- Hermes Agent support as an MCP client harness: `relay install` / `relay install --tui` detect `hermes`, register the MCP server through `hermes mcp add agent-relay` (answering its confirmation prompt and verifying with `hermes mcp get`, since a cancelled add exits 0), and link the skill into `$HERMES_HOME/skills/agent-relay` (default `~/.hermes`). `relay uninstall` removes both. Hermes is never suggested as a delegation target; a Hermes-only install tells you to add a provider CLI. Documented in `docs/HERMES.md`, covered in `tests/test-install.mjs` with a stateful fake `hermes` CLI.
+
 ## [1.13.0] - 2026-12-04
 
 ### Added

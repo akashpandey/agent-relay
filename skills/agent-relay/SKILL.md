@@ -9,7 +9,7 @@ Delegate tasks across four providers: OpenCode, Antigravity, Claude Code, and Co
 
 ## Installation and plugins
 
-Requires the host agent-relay installation, Node.js 24+ (recommended), and at least one authenticated provider CLI. Run `relay --help` to check installation. Native plugins are available for Claude Code, Codex, Antigravity CLI, and OpenCode; see `docs/PLUGINS.md` in the host checkout. Plugins connect to the installed host MCP server; they do not install providers or start the dashboard.
+Requires the host agent-relay installation, Node.js 24+ (recommended), and at least one authenticated provider CLI. Run `relay --help` to check installation. Native plugins are available for Claude Code, Codex, Antigravity CLI, and OpenCode; see `docs/PLUGINS.md` in the host checkout. Plugins connect to the installed host MCP server; they do not install providers or start the dashboard. Hermes Agent connects through the same MCP server (registered by `relay install`); it can delegate but is not a delegation target.
 
 `relay dashboard` checks HTTP availability. Start the server separately using Docker or `HOST=127.0.0.1 agent-dashboard`, following `docs/GETTING_STARTED.md`. `relay doctor` checks a specific Docker/hook setup; missing optional hooks do not invalidate a working Node dashboard. Logs and data default to the installed checkout's `logs/` and `data/subagents.db`; apply overrides consistently across wrappers, MCP, and dashboard.
 

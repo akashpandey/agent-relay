@@ -230,8 +230,55 @@ async function installMcp(onlyProviders = null) {
     results.set('codex', `failed: ${err.message}`);
   }
 
+  // 5. Hermes Agent (YAML config; register through its own CLI rather than editing YAML)
+  // Like the other harnesses, `relay mcp install` (no explicit selection) only
+  // configures Hermes when it is actually installed.
+  if (enabled('hermes') && (onlyProviders || resolveCommand('hermes'))) try {
+    const hermesBin = resolveCommand('hermes');
+    if (!hermesBin) throw new Error('hermes CLI not found');
+    if (hermesHasRelay(hermesBin)) {
+      console.log('✓ Hermes Agent already configured (hermes mcp get agent-relay)');
+    } else {
+      // `hermes mcp add` probes the server, then asks "Enable all N tools? [Y/n/select]".
+      // Without an answer it prints "Cancelled." yet exits 0, so answer "y" and verify.
+      const add = spawnSync(hermesBin, ['mcp', 'add', 'agent-relay', '--command', targetBin], {
+        input: 'y\n', encoding: 'utf8', timeout: 120000, env: process.env,
+      });
+      if (!hermesHasRelay(hermesBin)) {
+        const detail = `${add.stderr || ''}${add.stdout || ''}`.trim().split('\n').filter(Boolean).pop() || `exit ${add.status}`;
+        throw new Error(`hermes mcp add did not register agent-relay (${detail})`);
+      }
+      console.log('✓ Configured Hermes Agent (hermes mcp add agent-relay)');
+    }
+    configuredCount++;
+    results.set('hermes', 'registered');
+  } catch (err) {
+    console.error(`✗ Hermes Agent: ${err.message}`);
+    results.set('hermes', `failed: ${err.message}`);
+  }
+
   console.log(`\nMCP setup complete across ${configuredCount} detected harness(es).`);
   return results;
+}
+
+function hermesHasRelay(hermesBin) {
+  const get = spawnSync(hermesBin, ['mcp', 'get', 'agent-relay'], {
+    stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 60000, env: process.env,
+  });
+  return get.status === 0;
+}
+
+function hermesSkillDir(home) {
+  return path.join(process.env.HERMES_HOME || path.join(home, '.hermes'), 'skills', 'agent-relay');
+}
+
+function removeHermesMcpEntry(dryRun) {
+  const hermesBin = resolveCommand('hermes');
+  if (!hermesBin) return 'not found';
+  if (!hermesHasRelay(hermesBin)) return 'not configured';
+  if (dryRun) return 'would remove';
+  spawnSync(hermesBin, ['mcp', 'remove', 'agent-relay'], { input: 'y\n', encoding: 'utf8', timeout: 60000, env: process.env });
+  return hermesHasRelay(hermesBin) ? 'failed: still configured (run: hermes mcp remove agent-relay)' : 'removed';
 }
 
 const installHarnesses = [
@@ -239,9 +286,12 @@ const installHarnesses = [
   ['agy', 'agy'],
   ['claude', 'claude'],
   ['codex', 'codex'],
+  // Hermes is an MCP client harness only: it delegates through agent-relay but
+  // is never a delegation target, so it has no provider wrapper.
+  ['hermes', 'hermes'],
 ];
 
-function commandOnPath(command) {
+function resolveCommand(command) {
   const mode = fs.constants.X_OK;
   const home = process.env.HOME || os.homedir();
   const dirs = [
@@ -249,16 +299,19 @@ function commandOnPath(command) {
     path.join(home, '.opencode', 'bin'),
     path.join(home, '.local', 'bin'),
   ];
-  return dirs.some(dir => {
-    if (!dir) return false;
+  for (const dir of dirs) {
+    if (!dir) continue;
     try {
       const candidate = path.join(dir, command);
       fs.accessSync(candidate, mode);
-      return fs.statSync(candidate).isFile();
-    } catch {
-      return false;
-    }
-  });
+      if (fs.statSync(candidate).isFile()) return candidate;
+    } catch {}
+  }
+  return null;
+}
+
+function commandOnPath(command) {
+  return resolveCommand(command) !== null;
 }
 
 function printDashboardCommands() {
@@ -403,15 +456,22 @@ async function installRelay(argv) {
   const dashboardMode = argv.includes('--dashboard') ? 'yes' : argv.includes('--no-dashboard') ? 'no' : 'ask';
   await installDashboard(dashboardMode);
 
-  const harnessLabels = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', agy: 'Antigravity' };
+  const harnessLabels = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', agy: 'Antigravity', hermes: 'Hermes Agent' };
   const readyProviders = installHarnesses
     .filter(([p]) => detected.has(p) && linksOk && mcp.get(p) === 'registered')
     .map(([p]) => p);
+  // Hermes can drive delegation but cannot be delegated to.
+  const delegateTargets = readyProviders.filter(p => p !== 'hermes');
 
   console.log('\nNext steps:');
-  if (readyProviders.length) {
-    const primary = harnessLabels[readyProviders[0]] || readyProviders[0];
-    const target = harnessLabels[readyProviders[1] || readyProviders[0]] || (readyProviders[1] || readyProviders[0]);
+  if (readyProviders.length && !delegateTargets.length) {
+    console.log('  Hermes Agent is connected, but no provider CLI was found to delegate to.');
+    console.log('  Install and log in to claude, codex, opencode, or agy, then rerun: relay install');
+  } else if (readyProviders.length) {
+    const primaryId = readyProviders[0];
+    const targetId = delegateTargets.find(p => p !== primaryId) || delegateTargets[0];
+    const primary = harnessLabels[primaryId] || primaryId;
+    const target = harnessLabels[targetId] || targetId;
     console.log(`  Open ${primary} (restart it if already open) and ask:`);
     console.log(`    "Use agent-relay to have ${target} review this repository and summarize key features."`);
     console.log('  Dashboard: http://localhost:4242');
@@ -510,6 +570,7 @@ async function uninstallRelay(argv) {
     path.join(home, '.gemini', 'antigravity', 'skills', 'agent-relay'),
     path.join(home, '.config', 'opencode', 'skills', 'agent-relay'),
     path.join(home, '.codex', 'skills', 'agent-relay'),
+    hermesSkillDir(home),
   ];
   let removedSkills = 0;
   for (const target of skillPaths) {
@@ -548,6 +609,7 @@ async function uninstallRelay(argv) {
     opencode: removeJsonMcpEntry(path.join(home, '.config', 'opencode', 'opencode.json'), 'mcp', 'agent-relay', dryRun),
     agy: removeJsonMcpEntry(path.join(home, '.gemini', 'antigravity-cli', 'mcp_config.json'), 'mcpServers', 'agent-relay', dryRun),
     codex: removeCodexTomlEntry(path.join(home, '.codex', 'config.toml'), dryRun),
+    hermes: removeHermesMcpEntry(dryRun),
   };
   const hookResult = removeClaudeHook(home, dryRun);
 
@@ -567,6 +629,7 @@ async function uninstallRelay(argv) {
   console.log(`  MCP (opencode): ${mcpResults.opencode}`);
   console.log(`  MCP (agy): ${mcpResults.agy}`);
   console.log(`  MCP (codex): ${mcpResults.codex}`);
+  console.log(`  MCP (hermes): ${mcpResults.hermes}`);
   console.log(`  hooks (Claude Code): ${hookResult}`);
   console.log(`  config (${displayPath(configDir)}): ${configStatus}`);
   console.log('\nTo finish removing the global package, run:');
