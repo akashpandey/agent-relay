@@ -443,7 +443,7 @@ test('relay --version prints package version and relay update --check compares a
       env: { ...process.env, AGENT_RELAY_NPM_REGISTRY_URL: registryUrl },
       encoding: 'utf8',
     });
-    assert.match(outdated.stdout, new RegExp(`Update available: v${pkg.version.replace(/\./g, '\\.')} -> v99\\.0\\.0`));
+    assert.ok(outdated.stdout.includes(`Update available: v${pkg.version} -> v99.0.0`), outdated.stdout);
   } finally {
     await new Promise(resolve => server.close(resolve));
   }
