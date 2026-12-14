@@ -145,7 +145,8 @@ symlink uses the updated source. Restart each harness after changes.
 
 `skills/agent-relay/` is the canonical source for both standalone and bundled
 skills, including companion files such as `agents/openai.yaml`. Edit that
-directory only. `plugins/agent-relay/skills/agent-relay/` is generated:
+directory only. `plugins/agent-relay/skills/agent-relay/` and
+`plugins/hermes/skills/agent-relay/` are generated:
 
 ```bash
 npm run sync:skills

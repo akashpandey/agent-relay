@@ -15,6 +15,7 @@ All notable changes to this project are documented in this file.
 - The Claude Code / Codex / Antigravity plugin MCP fallback (used when `~/.local/bin/agent-relay-mcp` is absent) ran `npx -y @akashpandey/agent-relay agent-relay-mcp`, which starts the package's default `agent-relay` CLI with `agent-relay-mcp` as an argument and exits with "unknown command". It now runs `npx -y -p @akashpandey/agent-relay agent-relay-mcp`; a test executes the fallback against a fake `npx`.
 - The MCP server reported a hard-coded `serverInfo.version` of `1.0.1`; it now reports the package version.
 - The Claude marketplace entry version (`1.4.1`) is aligned with the package version.
+- `plugins/agent-relay/skills/` is now committed instead of gitignored. Claude Code and Codex marketplaces installed from GitHub read the repository, so they previously received the plugin without its skill.
 
 ## [1.13.0] - 2026-12-04
 
