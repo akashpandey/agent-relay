@@ -45,7 +45,15 @@ jobs:
 
       - name: Publish to npm (dry run)
         if: github.event_name == 'workflow_dispatch'
-        run: npm publish --provenance --access public --dry-run
+        run: |
+          name="$(node -p "require('./package.json').name")"
+          version="$(node -p "require('./package.json').version")"
+          if npm view "$name@$version" version >/dev/null 2>&1; then
+            echo "$name@$version is already on npm; bump the version to dry-run a publish. Checking the package contents instead."
+            npm pack --dry-run
+          else
+            npm publish --provenance --access public --dry-run
+          fi
 
       # Authenticates through npm trusted publishing (GitHub OIDC); no token.
       # Skip only when this exact version is already on the registry (a
