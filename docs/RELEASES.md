@@ -5,7 +5,7 @@
 `.github/workflows/release.yml` runs on any pushed tag matching `v*.*.*`. It
 verifies the tag matches `package.json`'s version, runs the full test suite
 (`npm test`, `test:wrappers`, `test:package`), publishes to npm with
-provenance using the `NPM_TOKEN` repo secret, then builds the tarball +
+provenance through npm trusted publishing, then builds the tarball +
 `SHA256SUMS` and publishes a GitHub release immediately (not a draft) via
 `gh release create --generate-notes`.
 
@@ -19,12 +19,16 @@ git push origin vX.Y.Z
 ```
 
 Everything else — npm publish, tarball, checksums, GitHub release — happens in
-CI. Watch the `Release` workflow run; a failure there (e.g. a version
-mismatch) leaves npm/GitHub untouched, so it's safe to fix and re-tag.
+CI. Watch the `Release` workflow run. A failed publish fails the run; re-running
+it is safe, because the publish step skips a version already on npm and the
+release step leaves an existing GitHub release unchanged. Confirm afterwards with
+`npm view @akashpandey/agent-relay dist-tags`.
 
-`NPM_TOKEN` must be a valid npm automation/granular token with publish access
-to `@akashpandey/agent-relay` (`gh secret set NPM_TOKEN`); rotate it before it
-expires or publish steps will fail with an auth error, not a silent no-op.
+npm authenticates the workflow through trusted publishing (GitHub OIDC); there
+is no `NPM_TOKEN` secret. The trusted publisher on npmjs.com is GitHub Actions,
+`akashpandey/agent-relay`, workflow `release.yml`, no environment, with direct
+`npm publish` allowed. Renaming the workflow file breaks publishing until that
+setting is updated.
 
 ## Manual path (reference / fallback)
 
