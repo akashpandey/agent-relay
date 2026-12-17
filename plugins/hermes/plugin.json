@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "agent-relay",
-  "version": "1.14.0",
+  "version": "1.14.1",
   "description": "Delegate coding tasks from Hermes to Claude Code, Codex, OpenCode, or Antigravity with structured, verified results, resumable sessions, cross-harness takeover, and a local dashboard. Bundles the agent-relay MCP server and its delegation skill.",
   "author": {
     "name": "Akash Pandey",

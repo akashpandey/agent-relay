@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [1.14.1] - 2026-12-17
+
 ### Security
 
 - Removed Codex’s automatic unrestricted fallback. A failed sandbox stays a failed run. Local owners must explicitly opt in to unrestricted Codex. Over MCP, each unrestricted launch also requires explicit mode selection and affirmative user confirmation through elicitation; unsupported clients fail closed.
