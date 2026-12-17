@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { spawn, spawnSync } from 'node:child_process';
@@ -81,7 +82,7 @@ const tools = [
         sandbox: {
           type: 'string',
           enum: ['workspace-write', 'danger-full-access'],
-          description: 'Sandbox mode for Codex (defaults to workspace-write).',
+          description: 'Codex sandbox mode (default workspace-write; never auto-escalates). A danger-full-access request requires local owner opt-in and a separate MCP confirmation from the user before launch.',
         },
         fallbackChain: {
           type: 'string',
@@ -412,7 +413,7 @@ const runLogFromText = (text, provider, pid) =>
   runLogFromTextShared(text, provider, pid, logsDir);
 
 
-async function callTool(name, args = {}) {
+async function callTool(name, args = {}, requestId) {
   const tool = tools.find(tool => tool.name === name);
   if (!tool) throw new Error(`unknown tool: ${name}`);
   if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('arguments must be an object');
@@ -474,8 +475,20 @@ async function callTool(name, args = {}) {
       if (args.provider === 'codex') env.CODEX_EFFORT = args.effort;
       else if (args.provider === 'claude') env.CLAUDE_EFFORT = args.effort;
     }
-    if (args.sandbox && args.provider === 'codex') {
-      env.CODEX_SANDBOX = args.sandbox;
+    if (args.provider === 'codex') {
+      // A server environment (including CODEX_SANDBOX) must not turn an
+      // ordinary tool call into an unrestricted run.
+      const sandbox = args.sandbox ?? 'workspace-write';
+      if (!['workspace-write', 'danger-full-access'].includes(sandbox)) {
+        throw new Error('invalid Codex sandbox mode');
+      }
+      if (sandbox === 'danger-full-access' && process.env.AGENT_RELAY_ALLOW_UNSANDBOXED_CODEX !== '1') {
+        throw new Error('Unrestricted Codex access is disabled. The local server owner must explicitly opt in outside MCP; do not retry with broader permissions.');
+      }
+      if (sandbox === 'danger-full-access') await confirmDelegationPermissions(args, targetWorkspace, requestId);
+      env.CODEX_SANDBOX = sandbox;
+    } else {
+      await confirmDelegationPermissions(args, targetWorkspace, requestId);
     }
     if (args.sessionId) {
       env.AGENT_RELAY_SESSION = args.sessionId;
@@ -746,13 +759,13 @@ async function callTool(name, args = {}) {
     const workspace = args.workspace ? executionWorkspace(args.workspace) : null;
     if (args.provider) return callTool('takeover_run', {
       workspace: workspace || process.cwd(), provider: args.provider, instructions: args.prompt, execute: Boolean(args.execute),
-    });
+    }, requestId);
     const run = latestRun(workspace);
     if (!run?.sessionId || run.sessionId === 'new') throw new Error('no resumable matching run found');
     const actual = executionWorkspace(run.rawWorkspace || run.workspace);
     const command = [path.join(repoDir, `${run.provider}-agent`), '--resume', run.sessionId, args.prompt];
     if (!args.execute) return { command, workspace: actual, executed: false };
-    return callTool('run_agent', { provider: run.provider, prompt: args.prompt, workspace: actual, sessionId: run.sessionId });
+    return callTool('run_agent', { provider: run.provider, prompt: args.prompt, workspace: actual, sessionId: run.sessionId }, requestId);
   }
   if (name === 'takeover_run') {
     const targetWorkspace = executionWorkspace(args.workspace);
@@ -793,7 +806,7 @@ async function callTool(name, args = {}) {
       prompt: handoff.prompt,
       workspace: targetWorkspace,
       wait: true,
-    });
+    }, requestId);
   }
   if (name === 'doctor') {
     return await startCommand([path.join(repoDir, 'agent-doctor')]).completion;
@@ -919,10 +932,67 @@ function error(id, err, code = -32000) {
   send({ jsonrpc: '2.0', id, error: { code, message: err?.message || String(err) } });
 }
 
+let supportsFormElicitation = false;
+const pendingConfirmations = new Map();
+
+async function confirmDelegationPermissions(args, workspace, requestId) {
+  const { provider, fallbackChain } = args;
+  const label = { codex: 'Unrestricted Codex', claude: 'Claude Code', antigravity: 'Antigravity', opencode: 'OpenCode' }[provider];
+  const policy = {
+    codex: "Codex will run without its sandbox and have your OS user's permissions. It can read or change files and run commands outside this workspace.",
+    claude: 'Claude Code permission prompts will be disabled. The delegate may read or change files and run shell commands without asking again.',
+    antigravity: 'Antigravity permission prompts will be disabled. The delegate may read or change files and run shell commands without asking again.',
+    opencode: 'OpenCode will auto-approve permission requests not explicitly denied by its policy.',
+  }[provider];
+  const scope = provider === 'opencode' && fallbackChain
+    ? 'This approval is for this delegation, including its requested model fallback attempts.'
+    : 'This approval applies only to this launch.';
+  if (!label || !policy) throw new Error('No delegation permission policy for this provider');
+  if (!supportsFormElicitation || requestId === undefined || process.stdin.destroyed || process.stdin.readableEnded) {
+    throw new Error(`This MCP client cannot ask for confirmation. ${label} was not launched.`);
+  }
+  const id = `agent-relay-consent-${randomUUID()}`;
+  const displayPath = JSON.stringify(workspace.replace(/\p{Cf}/gu, c => `\\u{${c.codePointAt(0).toString(16)}}`));
+  const accepted = await new Promise(resolve => {
+    const finish = accepted => {
+      clearTimeout(timer);
+      pendingConfirmations.delete(id);
+      resolve(accepted);
+    };
+    const timer = setTimeout(() => {
+      finish(false);
+      send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: id, reason: 'Delegation permission confirmation timed out' } });
+    }, 60_000);
+    pendingConfirmations.set(id, { finish, requestId });
+    send({ jsonrpc: '2.0', id, method: 'elicitation/create', params: {
+      mode: 'form',
+      // Older Hermes gateways coalesce identical prompt text, even across
+      // different executions. Bind the visible question to this request.
+      message: `Launch ${label} in ${displayPath}? ${policy} ${scope} Confirmation ID: ${id.slice('agent-relay-consent-'.length)}.`,
+      requestedSchema: { type: 'object', properties: {} },
+    } });
+  });
+  if (!accepted) throw new Error(`${label} was not approved. No provider process was launched.`);
+}
+
 async function handle(message) {
-  if (!message || !message.method) return;
+  if (message?.jsonrpc !== '2.0') return;
+  if (!message.method) {
+    pendingConfirmations.get(message.id)?.finish(!message.error && message.result?.action === 'accept');
+    return;
+  }
+  if (message.method === 'notifications/cancelled') {
+    for (const [id, pending] of pendingConfirmations) {
+      if (pending.requestId !== message.params?.requestId) continue;
+      pending.finish(false);
+      send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: id, reason: 'Parent tool call cancelled' } });
+    }
+    return;
+  }
   try {
     if (message.method === 'initialize') {
+      const elicitation = message.params?.capabilities?.elicitation;
+      supportsFormElicitation = !!elicitation && (Object.hasOwn(elicitation, 'form') || Object.keys(elicitation).length === 0);
       result(message.id, {
         protocolVersion: message.params?.protocolVersion || '2024-11-05',
         capabilities: { tools: {} },
@@ -931,7 +1001,7 @@ async function handle(message) {
     } else if (message.method === 'tools/list') {
       result(message.id, { tools });
     } else if (message.method === 'tools/call') {
-      const payload = await callTool(message.params?.name, message.params?.arguments || {});
+      const payload = await callTool(message.params?.name, message.params?.arguments || {}, message.id);
       result(message.id, { content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }] });
     } else if (message.method === 'ping') {
       result(message.id, {});
@@ -944,6 +1014,9 @@ async function handle(message) {
 }
 
 const rl = createInterface({ input: process.stdin, terminal: false });
+rl.on('close', () => {
+  for (const pending of pendingConfirmations.values()) pending.finish(false);
+});
 rl.on('line', line => {
   if (!line.trim()) return;
   try { handle(JSON.parse(line)); } catch (err) { error(null, err, -32700); }

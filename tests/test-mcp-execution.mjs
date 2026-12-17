@@ -10,7 +10,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 const root = path.resolve(import.meta.dirname, '..');
 
-async function fixture(fn) {
+async function fixture(fn, overrides = {}, onElicitation) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'relay-mcp-')));
   const logs = path.join(dir, 'logs');
   const bin = path.join(dir, 'bin');
@@ -18,9 +18,16 @@ async function fixture(fn) {
   const codexData = path.join(dir, 'codex');
   for (const p of [logs, bin, workspace, codexData, path.join(dir, 'claude'), path.join(dir, 'gemini')]) fs.mkdirSync(p, { recursive: true });
   fs.writeFileSync(path.join(bin, 'systemctl'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'unshare'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
   fs.writeFileSync(path.join(bin, 'provider'), `#!/usr/bin/env node
 const fs = require('fs');
+const mode = process.argv[process.argv.indexOf('--sandbox') + 1];
+fs.appendFileSync(process.env.AGENT_RELAY_DATA_DIR + '/sandbox-modes', mode + '\\n');
 const prompt = process.argv.at(-1);
+if (prompt.includes('simulate sandbox failure') && mode === 'workspace-write') {
+  console.error('sandbox unavailable');
+  process.exit(1);
+}
 console.log('ready');
 console.log('session id: session-' + process.pid);
 if (prompt.includes('large')) console.log('x'.repeat(1200000));
@@ -30,10 +37,15 @@ setTimeout(() => console.log(JSON.stringify({type:'item.completed',item:{type:'a
 `, { mode: 0o755 });
   const env = { ...process.env, PATH: bin + ':' + process.env.PATH,
       AGENT_RELAY_CODEX_BIN: path.join(bin, 'provider'), AGENT_RELAY_LOG_DIR: logs,
+      AGENT_RELAY_CLAUDE_BIN: path.join(bin, 'provider'), AGENT_RELAY_AGY_BIN: path.join(bin, 'provider'),
+      AGENT_RELAY_OPENCODE_BIN: path.join(bin, 'provider'),
       CODEX_DATA: codexData, CLAUDE_DATA: path.join(dir, 'claude'),
        OPENCODE_DB: path.join(dir, 'opencode.sqlite'), GEMINI_BRAIN: path.join(dir, 'gemini'),
        AGENT_RELAY_DB_PATH: path.join(dir, 'agents.sqlite'), AGENT_RELAY_DATA_DIR: dir,
        AGENT_RELAY_ROUTING_CONFIG: path.join(dir, 'routing.json') };
+  delete env.CODEX_SANDBOX;
+  delete env.AGENT_RELAY_ALLOW_UNSANDBOXED_CODEX;
+  Object.assign(env, overrides);
   const child = spawn(process.execPath, [root + '/scripts/mcp-server.mjs'], {
     cwd: root, env,
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -47,6 +59,11 @@ setTimeout(() => console.log(JSON.stringify({type:'item.completed',item:{type:'a
     buffer = lines.pop();
     for (const line of lines) {
       const response = JSON.parse(line);
+      if (response.method === 'elicitation/create') {
+        const answer = onElicitation?.(response, { logs, workspace });
+        if (answer !== undefined) child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: response.id, result: { action: answer } }) + '\n');
+        continue;
+      }
       pending.get(response.id)?.(response);
       pending.delete(response.id);
     }
@@ -79,6 +96,82 @@ setTimeout(() => console.log(JSON.stringify({type:'item.completed',item:{type:'a
     if (child.exitCode === null) { child.kill(); await once(child, 'exit'); }
     fs.rmSync(dir, { recursive: true, force: true });
   }
+}
+
+test('an MCP request cannot authorize unrestricted Codex access', async () => {
+  await fixture(async ({ tool, workspace, logs }) => {
+    await assert.rejects(tool('run_agent', {
+      provider: 'codex', workspace, prompt: 'test', sandbox: 'danger-full-access',
+    }), /local server owner.*opt in/);
+    assert.deepEqual(fs.readdirSync(logs), []);
+  });
+});
+
+test('standalone Codex does not retry without the sandbox', async () => {
+  await fixture(async ({ dir, workspace, env }) => {
+    assert.throws(() => execFileSync(root + '/codex-agent', ['simulate sandbox failure'], { cwd: workspace, env, stdio: 'pipe' }));
+    assert.equal(fs.readFileSync(path.join(dir, 'sandbox-modes'), 'utf8'), 'workspace-write\n');
+  });
+});
+
+test('a failing MCP workspace sandbox never retries unrestricted even with owner opt-in', async () => {
+  await fixture(async ({ dir, workspace, tool }) => {
+    const result = await tool('run_agent', { provider: 'codex', workspace, prompt: 'simulate sandbox failure' });
+    assert.equal(result.accepted, false);
+    assert.equal(result.exitCode, 1);
+    assert.equal(fs.readFileSync(path.join(dir, 'sandbox-modes'), 'utf8'), 'workspace-write\n');
+  }, { AGENT_RELAY_ALLOW_UNSANDBOXED_CODEX: '1' });
+});
+
+test('local owner opt-in permits only explicitly requested unrestricted MCP runs', async () => {
+  await fixture(async ({ dir, workspace, tool, request }) => {
+    await request('initialize', { protocolVersion: '2025-11-25', capabilities: { elicitation: { form: {} } } });
+    const args = { provider: 'codex', workspace, prompt: 'test' };
+    assert.equal((await tool('run_agent', args)).accepted, true);
+    assert.equal((await tool('run_agent', { ...args, sandbox: 'danger-full-access' })).accepted, true);
+    assert.equal(fs.readFileSync(path.join(dir, 'sandbox-modes'), 'utf8'), 'workspace-write\ndanger-full-access\n');
+  }, { AGENT_RELAY_ALLOW_UNSANDBOXED_CODEX: '1', CODEX_SANDBOX: 'danger-full-access' }, (message, { workspace }) => {
+    assert.ok(message.params.message.includes(workspace));
+    assert.match(message.params.message, /outside/i);
+    return 'accept';
+  });
+});
+
+test('unrestricted MCP runs never launch when the client cannot ask or the user declines', async () => {
+  let prompts = 0;
+  await fixture(async ({ logs, workspace, tool, request }) => {
+    const args = { provider: 'codex', workspace, prompt: 'test', sandbox: 'danger-full-access', wait: false };
+    await assert.rejects(tool('run_agent', args), /cannot ask for confirmation/);
+    await request('initialize', { protocolVersion: '2025-11-25', capabilities: { elicitation: { form: {} } } });
+    await assert.rejects(tool('run_agent', args), /not approved/);
+    assert.equal(prompts, 1);
+    assert.deepEqual(fs.readdirSync(logs), []);
+  }, { AGENT_RELAY_ALLOW_UNSANDBOXED_CODEX: '1' }, () => { prompts++; return 'decline'; });
+});
+
+for (const [provider, disclosure] of [
+  ['claude', /Claude Code.*disable/i], ['antigravity', /Antigravity.*disable/i], ['opencode', /OpenCode.*auto-approve/i],
+]) {
+  test(`${provider} headless approval mode requires fresh user confirmation`, { timeout: 20000 }, async () => {
+    let answer = 'decline';
+    const prompts = [];
+    await fixture(async ({ dir, workspace, logs, request, tool }) => {
+      const args = { provider, workspace, prompt: 'test' };
+      await assert.rejects(tool('run_agent', args), /cannot ask for confirmation/);
+      await request('initialize', { protocolVersion: '2025-11-25', capabilities: { elicitation: { form: {} } } });
+      await assert.rejects(tool('run_agent', { ...args, wait: false }), /not approved/);
+      assert.deepEqual(fs.readdirSync(logs), []);
+      answer = 'accept';
+      await tool('run_agent', args);
+      assert.equal(fs.readFileSync(path.join(dir, 'sandbox-modes'), 'utf8').trim().split('\n').length, 1);
+      assert.equal(prompts.length, 2);
+      assert.notEqual(prompts[0], prompts[1], 'same-workspace approvals must not be coalesced by older hosts');
+    }, {}, message => {
+      assert.match(message.params.message, disclosure);
+      prompts.push(message.params.message);
+      return answer;
+    });
+  });
 }
 
 test('routing uses repository rules, then global rules, while explicit provider wins', { timeout: 20000 }, async () => {

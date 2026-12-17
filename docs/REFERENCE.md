@@ -757,8 +757,12 @@ Environment variables:
 
 - `CODEX_MODEL` - optional Codex model selector
 - `CODEX_EFFORT` - optional `low`, `medium`, `high`, `xhigh`, `max`, or `ultra` reasoning effort
-- `CODEX_SANDBOX` - sandbox mode; defaults to `workspace-write`, with an automatic
-  `danger-full-access` fallback only when the host blocks Bubblewrap user namespaces
+- `CODEX_SANDBOX` - standalone sandbox mode; defaults to `workspace-write`.
+- `AGENT_RELAY_ALLOW_UNSANDBOXED_CODEX=1` - local owner opt-in for unrestricted Codex.
+  Standalone runs also require an explicit `CODEX_SANDBOX=danger-full-access`.
+  MCP runs instead require an explicit `sandbox: danger-full-access` request
+  and an affirmative, per-launch MCP elicitation response before spawning.
+  The server ignores any inherited `CODEX_SANDBOX` default.
 - `AGENT_RELAY_SESSION` - optional Codex session ID to resume
 - `CODEX_TIMEOUT` - timeout in seconds, default `7200`
 - `CODEX_LOGS` - set to `0` to suppress the wrapper log banner
@@ -768,8 +772,9 @@ Behavior:
 
 - runs `codex exec` in the current workspace with non-interactive approval handling
 - persists new sessions and resumes `AGENT_RELAY_SESSION` when provided; passes model and reasoning effort through
-- defaults to the `workspace-write` sandbox; on hosts that block Bubblewrap user namespaces,
-  automatically falls back to `danger-full-access`; set `CODEX_SANDBOX` explicitly to prevent fallback
+- fails the run if the selected sandbox cannot start; never retries unrestricted.
+  Prefer fixing the host sandbox. Unrestricted mode can act with your OS user’s
+  permissions beyond the selected workspace.
 - tees combined stdout+stderr to a timestamped log file and preserves the real exit code
 
 Codex has no live model-list command; `codex-agent --models` prints the

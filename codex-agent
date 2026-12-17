@@ -44,8 +44,8 @@ Environment:
                    - 'terra' / 'gpt-terra': GPT-5.6 Terra
                    - 'luna' / 'gpt-luna': GPT-5.6 Luna
   CODEX_EFFORT     Optional effort: low, medium, high, xhigh, max, or ultra.
-  CODEX_SANDBOX    Sandbox mode. Default: workspace-write, or danger-full-access
-                   when this host cannot create Bubblewrap user namespaces.
+  CODEX_SANDBOX    Sandbox mode. Default: workspace-write (no escalation).
+  AGENT_RELAY_ALLOW_UNSANDBOXED_CODEX=1 permits an explicit danger-full-access run.
   AGENT_RELAY_SESSION Resume this provider's existing session ID.
   CODEX_TIMEOUT    Timeout in seconds. Default: 7200.
   CODEX_LOGS       Print wrapper banner to stderr. Default: 1.
@@ -89,13 +89,19 @@ log_flag="${CODEX_LOGS:-1}"
 sandbox="${CODEX_SANDBOX:-workspace-write}"
 codex_bin="${AGENT_RELAY_CODEX_BIN:-${SUBAGENT_CODEX_BIN:-$(command -v codex 2>/dev/null || echo "codex")}}"
 
-# ponytail: Bubblewrap cannot start here when AppArmor denies unprivileged user
-# namespaces. Keep the safe default where available; callers can still force a
-# sandbox explicitly, and the host policy can be fixed later to remove fallback.
-if [ -z "${CODEX_SANDBOX+x}" ] && ! unshare -Ur true >/dev/null 2>&1; then
-  sandbox="danger-full-access"
-  echo "codex-agent: workspace-write unavailable; using danger-full-access" >&2
-fi
+# Let Codex initialize the requested sandbox. A failed sandbox launch is a
+# failed run, not permission to retry with an unrestricted process.
+case "$sandbox" in
+  read-only|workspace-write) ;;
+  danger-full-access)
+    if [ "${AGENT_RELAY_ALLOW_UNSANDBOXED_CODEX:-}" != "1" ]; then
+      echo "codex-agent: unrestricted access requires explicit local owner opt-in (AGENT_RELAY_ALLOW_UNSANDBOXED_CODEX=1)" >&2
+      exit 2
+    fi
+    echo "codex-agent: explicitly requested unrestricted access (OS-user permissions, not workspace-confined)" >&2
+    ;;
+  *) echo "codex-agent: invalid CODEX_SANDBOX mode" >&2; exit 2 ;;
+esac
 log_dir="${AGENT_RELAY_LOG_DIR:-${SUBAGENT_LOG_DIR:-$repo_dir/logs}}"
 mkdir -p "$log_dir"
 log_file="$log_dir/$(date +%Y%m%dT%H%M%S)-codex-$$.log"

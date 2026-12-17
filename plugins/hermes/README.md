@@ -45,10 +45,23 @@ Launch long tasks with `run_agent` and `wait: false`, then call `wait_for_run`
 - **Launches other coding agents.** `run_agent`, `continue_run` and
   `takeover_run` start provider CLIs non-interactively in the workspace you
   name. Those agents can read, create, edit, and delete files and run shell
-  commands under their own permission settings, outside Hermes' command
-  approvals. This package marks the server `trust: untrusted`, so Hermes asks
-  you before every agent-relay tool call; use trusted repositories or git
-  worktrees.
+  commands outside Hermes' per-command approvals. The Claude Code and
+  Antigravity wrappers disable their own permission prompts
+  (`--dangerously-skip-permissions`). The OpenCode wrapper uses `--auto`, which
+  auto-approves requests that are not explicitly denied by OpenCode policy.
+  Agent Relay asks for confirmation before each MCP delegation using one of
+  these modes, including executing resume or takeover. Unsupported clients or
+  absent consent do not launch a provider. Confirmation covers a delegation
+  (including any requested OpenCode model fallback), not individual child
+  actions. This package also marks the MCP server `trust: untrusted`. Use
+  trusted repositories; a worktree is not a sandbox.
+- **Codex fails closed.** It defaults to `workspace-write` and never retries
+  without the sandbox. Unrestricted Codex access is disabled by default; a
+  local owner must explicitly opt in outside MCP, and a specific call must
+  request it. Agent Relay then prompts through MCP before launching. If the
+  client cannot ask, or the user doesn’t confirm that specific launch, Codex
+  does not run unrestricted. Unrestricted mode uses the OS user’s permissions
+  beyond the selected workspace.
 - **Uses your provider logins.** Provider CLIs use their own existing
   authentication; agent-relay never reads, copies, or stores credentials.
   `probe_model` sends one small real request, which uses a little quota.

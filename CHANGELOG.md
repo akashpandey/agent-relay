@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Security
+
+- Removed Codex’s automatic unrestricted fallback. A failed sandbox stays a failed run. Local owners must explicitly opt in to unrestricted Codex. Over MCP, each unrestricted launch also requires explicit mode selection and affirmative user confirmation through elicitation; unsupported clients fail closed.
+- Claude Code, Antigravity, and OpenCode MCP delegation now request provider-specific consent before starting in their existing bypass or auto-approval modes. This applies to executing resume and takeover as well as direct runs. Standalone CLI runs of these three providers are unchanged.
+- Each MCP confirmation shows a unique confirmation ID, so a host that groups identical-looking prompts cannot apply one answer to several launches.
+
 ## [1.14.0] - 2026-12-14
 
 ### Added

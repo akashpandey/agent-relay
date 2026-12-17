@@ -63,6 +63,31 @@ mcp_servers:
 
 If the tools do not appear in an already-open chat, start a new Hermes session.
 
+## Delegation permissions
+
+Codex uses `workspace-write` by default. If the sandbox cannot start, the run
+fails without retrying unrestricted. Fix the host sandbox when possible. A
+local owner who intentionally allows unrestricted Codex can set
+`AGENT_RELAY_ALLOW_UNSANDBOXED_CODEX=1` in their **local MCP server environment**
+and restart the server. Do not set it in a shared configuration. Even with
+that setting, the ordinary default is unchanged: a specific `run_agent` call
+must explicitly request `sandbox: danger-full-access`. Agent Relay then asks
+the user through the MCP client, before starting Codex. The prompt identifies
+the workspace and explains that Codex receives your OS user’s permissions
+beyond it. A rejection, cancellation, timeout, or client without MCP form
+elicitation prevents launch. Consent is for one launch, even for `wait: false`;
+resume and takeover don’t inherit it. The opt-in is not shipped enabled.
+
+The Claude Code and Antigravity delegation wrappers disable their provider
+permission prompts (`--dangerously-skip-permissions`). The OpenCode wrapper
+uses `--auto`, which auto-approves requests that OpenCode policy has not
+explicitly denied. Agent Relay asks before every MCP launch using these modes,
+including executions of continue and takeover. The confirmation covers the
+delegation, not each individual action. For OpenCode, that includes any
+requested model fallback attempts. If the MCP client cannot display a form, or
+the user declines or does not respond, no provider is launched. Standalone
+CLI permission behavior is unchanged. A git worktree is not a sandbox.
+
 ## First task
 
 > *"Use agent-relay to have Claude (haiku, low effort) read `calc.py` in
