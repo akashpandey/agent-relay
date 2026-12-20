@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [1.14.3] - 2026-12-20
+
+### Changed
+
+- The bundled agent-relay skill tells orchestrators to stop processes their delegates detach (end-of-run cleanup no longer touches them) and that claude-mem ingestion is opt-in with `AGENT_RELAY_CLAUDE_MEM=1`.
+
 ## [1.14.2] - 2026-12-20
 
 ### Security
