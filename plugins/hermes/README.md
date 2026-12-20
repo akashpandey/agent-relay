@@ -72,6 +72,14 @@ Launch long tasks with `run_agent` and `wait: false`, then call `wait_for_run`
 - **Writes local logs.** Prompts, outputs, and repository snippets are written
   to run logs and a SQLite database in the package directory (override with
   `AGENT_RELAY_LOG_DIR` / `AGENT_RELAY_DATA_DIR`).
+- **Dashboard is loopback-only by default.** To opt in to another interface,
+  set `HOST` for `agent-dashboard` or change the host IP in the Compose port
+  mapping (for example, to your Tailscale IP).
+- **Optional claude-mem ingestion.** Off unless `AGENT_RELAY_CLAUDE_MEM=1`
+  is set in the MCP server environment. When enabled and Bun is available,
+  it can send prompts, workspace paths and names, tool inputs and results, and
+  run outputs to the local claude-mem worker at `http://127.0.0.1:37777`.
+  `CLAUDE_MEM_WORKER_URL` overrides the destination.
 - **Network.** `npx` downloads the pinned npm package on first use. The
   delegated provider CLIs talk to their own vendors. agent-relay itself sends no
   telemetry, and the MCP server never updates itself.

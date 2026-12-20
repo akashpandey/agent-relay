@@ -23,7 +23,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = parseInt(process.env.PORT || '4242', 10);
-const HOST = process.env.HOST || '0.0.0.0';
+const HOST = process.env.HOST || '127.0.0.1';
 const LOGS_DIR = process.env.LOGS_DIR || path.resolve(__dirname, '../logs');
 const PROC_DIR = process.env.PROC_DIR || '/proc';
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
@@ -880,5 +880,6 @@ server.listen(PORT, HOST, () => {
       write: message => console.log(`[Dashboard] ${message}`),
     }))
     .catch(() => {});
-  console.log(`[Dashboard] Agent Relay Visualizer running with SQLite engine at: http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
+  const { address, family, port } = server.address();
+  console.log(`[Dashboard] Agent Relay Visualizer running with SQLite engine at: http://${family === 'IPv6' ? `[${address}]` : address}:${port}`);
 });

@@ -14,17 +14,20 @@ if (process.argv.includes('--inside')) {
     input: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }) + '\n',
   });
   assert.equal(JSON.parse(response.trim()).result.serverInfo.name, 'agent-relay');
-  const server = spawn(path.join(bin, 'agent-dashboard'), [], {
-    env: { ...process.env, HOST: '127.0.0.1' }, stdio: 'ignore',
-  });
+  const env = { ...process.env, PORT: '0' };
+  delete env.HOST;
+  const server = spawn(path.join(bin, 'agent-dashboard'), [], { env, stdio: ['ignore', 'pipe', 'inherit'] });
+  let output = '';
+  server.stdout.setEncoding('utf8').on('data', chunk => { output += chunk; });
   try {
     let ready = false;
     for (let attempt = 0; attempt < 30; attempt++) {
       try {
-        const res = await fetch('http://127.0.0.1:4242/api/stats', {
-          signal: AbortSignal.timeout(1000),
-        });
-        if (res.ok) { ready = true; break; }
+        const url = output.match(/running with SQLite engine at: (http:\/\/127\.0\.0\.1:[1-9]\d*)/)?.[1];
+        if (url) {
+          const res = await fetch(`${url}/api/stats`, { signal: AbortSignal.timeout(1000) });
+          if (res.ok) { ready = true; break; }
+        }
       } catch {}
       await new Promise(resolve => setTimeout(resolve, 100));
     }

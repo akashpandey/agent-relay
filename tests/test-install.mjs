@@ -94,6 +94,37 @@ test('relay install skips MCP setup when no provider CLIs are present', () => {
   }
 });
 
+test('relay uninstall only stops the dashboard from this install', { skip: process.platform !== 'linux' }, () => {
+  const fixture = testEnv();
+  const calls = path.join(fixture.dir, 'stop-calls');
+  const preload = path.join(fixture.dir, 'fake-proc.cjs');
+  const dashboard = path.join(root, 'dashboard', 'server.js');
+  try {
+    // Stub process enumeration and signals; even the old broad pkill is a fake.
+    fs.writeFileSync(path.join(fixture.bin, 'pkill'),
+      `#!/bin/sh\nprintf 'pkill %s\\n' "$*" >> '${calls}'\n`, { mode: 0o755 });
+    fs.writeFileSync(preload, `
+      const fs = require('node:fs');
+      const { readdirSync, readFileSync } = fs;
+      fs.readdirSync = (dir, ...args) => dir === '/proc' ? ['100', '200', '300'] : readdirSync(dir, ...args);
+      const files = {
+        '/proc/100/cmdline': ['node', ${JSON.stringify(dashboard)}],
+        '/proc/200/cmdline': ['node', '/other/dashboard/server.js'],
+        '/proc/300/cmdline': ['node', '/other/server.js', ${JSON.stringify(dashboard)}],
+      };
+      fs.readFileSync = (file, ...args) => files[file] ? files[file].join('\\0') + '\\0' : readFileSync(file, ...args);
+      process.kill = (pid, signal) => fs.appendFileSync(${JSON.stringify(calls)}, pid + ' ' + signal + '\\n');
+    `);
+    const env = { ...fixture.env, NODE_OPTIONS: `--require=${preload}` };
+    delete env.AGENT_RELAY_SKIP_STOP_DASHBOARD;
+    const result = spawnSync(process.execPath, [cli, 'uninstall', '--yes'], { env, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(fs.readFileSync(calls, 'utf8'), '100 SIGTERM\n');
+  } finally {
+    fs.rmSync(fixture.dir, { recursive: true, force: true });
+  }
+});
+
 test('relay install configures all detected providers idempotently', () => {
   const fixture = testEnv(['opencode', 'agy', 'claude', 'codex', 'hermes']);
   try {

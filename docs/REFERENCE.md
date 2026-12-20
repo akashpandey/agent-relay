@@ -159,6 +159,7 @@ but retries and multi-step planning still belong to the caller.
 
 - Agent-relay does not provide models or credentials. Install and authenticate the provider CLIs you intend to use; you do not need all four. Provider usage limits and charges still apply.
 - Local-first means the harness stores run data locally, not that inference is offline. Provider CLIs may send prompts, code, and takeover context to their configured services. Treat logs and session history as sensitive.
+- Automatic claude-mem ingestion is off by default. With Bun available, set `AGENT_RELAY_CLAUDE_MEM=1` in the wrapper or MCP server environment to send prompts, workspace paths and names, tool inputs and results, and run outputs to the local worker at `http://127.0.0.1:37777`. Override the destination with `CLAUDE_MEM_WORKER_URL`. For manual ingestion, run `bun scripts/ingest-to-claude-mem.js <path/to/session.done>` from the install directory.
 - Non-interactive execution is not a security sandbox. Wrappers can disable approval prompts, and permissions depend on the provider and host configuration. Use trusted repositories and isolated environments; do not run untrusted pull-request instructions with secrets or privileged access.
 - For parallel edits, use separate worktrees or explicitly disjoint ownership. Agent-relay does not lock files, merge changes, or resolve worker conflicts.
 - A successful process exit is not proof that the task is complete. Inspect the structured result and independently verify consequential changes before merging or deploying.
@@ -188,7 +189,7 @@ relay install
    - **Wires the Skills**: Symlinks the shared `agent-relay` skill into all detected harnesses (`~/.claude/skills`, `~/.codex/skills`, `~/.gemini/skills`, etc.).
    - **Registers MCP Tools**: Configures the `agent-relay` MCP server with Claude Code, Codex, Antigravity, OpenCode, and Hermes Agent (via `hermes mcp add`; Hermes drives delegation but is not a delegation target).
    - **Optional Hook**: Offers to add a one-line Claude Code SessionStart reminder.
-   - **Starts the Dashboard**: Launches the local web monitor at `http://localhost:4242` (Docker if available, or plain background process).
+   - **Starts the Dashboard**: Launches the local web monitor at `http://127.0.0.1:4242` (Docker if available, or plain background process). To opt in to another interface, set `HOST` for `agent-dashboard` or change the host IP in the Compose port mapping (for example, to your Tailscale IP).
 
 *(If you already have the CLI installed and just want to update or sync the agent skill via skills.sh, you can run `npx skills add akashpandey/agent-relay -g`).*
 
@@ -832,4 +833,3 @@ fallback remains useful on hosts without systemd user services.
 - These wrappers are intentionally thin. They normalize prompt shapes and runtime flags.
 - Executables are discovered via `PATH` by default. You can override individual binary paths via environment variables (`AGENT_RELAY_CLAUDE_BIN`, `AGENT_RELAY_AGY_BIN`, `AGENT_RELAY_OPENCODE_BIN`, `AGENT_RELAY_CODEX_BIN`).
 - They assume the current working directory is the repo or workspace you want the agent to operate on.
-

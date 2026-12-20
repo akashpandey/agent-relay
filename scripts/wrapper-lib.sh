@@ -89,7 +89,7 @@ run_in_new_session() {
   if command -v setsid >/dev/null 2>&1; then
     exec setsid "$@"
   elif command -v perl >/dev/null 2>&1; then
-    exec perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or exit 127' -- "$@"
+    exec perl -MPOSIX -e 'POSIX::setsid() or warn "agent-relay: setsid failed ($!); cleanup falls back to the run process tree\n"; exec @ARGV or exit 127' -- "$@"
   else
     exec "$@"
   fi
@@ -97,26 +97,25 @@ run_in_new_session() {
 
 kill_process_group() {
   pgid="$1"
+  if [ -r /proc/self/stat ] && command -v node >/dev/null 2>&1; then
+    node "$repo_dir/scripts/reap-run-processes.mjs" "$pgid" "$$" || true
+    return
+  fi
   if command -v pkill >/dev/null 2>&1; then
     pkill -TERM -g "$pgid" >/dev/null 2>&1 || true
   fi
-  kill -TERM -- "-$pgid" >/dev/null 2>&1 || kill -TERM "$pgid" >/dev/null 2>&1 || true
+  kill -TERM -- "-$pgid" >/dev/null 2>&1 || true
   sleep 1
   if command -v pkill >/dev/null 2>&1; then
     pkill -KILL -g "$pgid" >/dev/null 2>&1 || true
   fi
-  kill -KILL -- "-$pgid" >/dev/null 2>&1 || kill -KILL "$pgid" >/dev/null 2>&1 || true
+  kill -KILL -- "-$pgid" >/dev/null 2>&1 || true
 }
 
 # Runs the provider binary (args already in "$@" via set --), tails the log,
 # reaps lingering event-loop handles, cleans up orphans, writes the .done
 # sentinel, registers completion, and exits with the run status.
 run_agent_runtime() {
-# ponytail: a separate process group makes timeout cleanup cover ordinary children.
-  before_pids=""
-  if [ -d /proc ]; then
-    before_pids="$(ls /proc 2>/dev/null | tr '\n' ' ')"
-  fi
   printf 'agent: provider=%s workspace=%s model=%s session=%s\nagent-unit: %s\nTask:\n%s\n\n---\n\n' \
     "$provider_name" "$workspace" "$done_model" "${resume_session:-new}" "$done_unit" "$user_prompt" > "$log_file"
 
@@ -190,7 +189,8 @@ run_agent_runtime() {
   status=$?
   set -e
 
-  kill "$watchdog_pid" >/dev/null 2>&1 || true
+  # If the watchdog began reaping, let it finish the TERM/KILL sequence.
+  [ -f "${log_file}.reaped" ] || kill "$watchdog_pid" >/dev/null 2>&1 || true
   wait "$watchdog_pid" 2>/dev/null || true
   kill "$tail_pid" >/dev/null 2>&1 || true
   wait "$tail_pid" 2>/dev/null || true
@@ -203,49 +203,14 @@ run_agent_runtime() {
       fi
       status=0
     fi
-  fi
-  if [ "$use_systemd" -eq 1 ]; then
+  elif [ "$use_systemd" -eq 1 ]; then
     systemctl --user stop "$unit" >/dev/null 2>&1 || true
   else
     kill_process_group "$cmd_pid"
   fi
-
-  # Clean up orphaned processes in the workspace (only in non-systemd fallback mode with /proc)
-  if [ "$use_systemd" -eq 0 ] && [ -d /proc ]; then
-    workspace_real="$(cd "$workspace" && pwd -P)"
-    after_pids="$(ls /proc 2>/dev/null | tr '\n' ' ')"
-    new_pids=""
-    for pid in $after_pids; do
-      case " $before_pids " in
-        *" $pid "*) ;;
-        *) new_pids="$new_pids $pid" ;;
-      esac
-    done
-
-    for sig in TERM KILL; do
-      if [ "$sig" = "KILL" ]; then
-        sleep 1
-      fi
-      for pid in $new_pids; do
-        [ "$pid" = "$$" ] && continue
-        pid_cmd="$([ -f "/proc/$pid/cmdline" ] && cat "/proc/$pid/cmdline" 2>/dev/null | tr '\0' ' ' || true)"
-        case "$pid_cmd" in
-          *-subagent*|*systemd-run*|*claude*|*codex*|*opencode*|*antigravity*|*agy*)
-            continue
-            ;;
-        esac
-        pid_cwd="$(readlink "/proc/$pid/cwd" 2>/dev/null || true)"
-        if [ -z "$pid_cwd" ]; then
-          continue
-        fi
-        case "$pid_cwd" in
-          "$workspace_real"|"$workspace_real"/*)
-            kill "-$sig" "$pid" >/dev/null 2>&1 || true
-            ;;
-        esac
-      done
-    done
-  fi
+  cmd_pid=""
+  watchdog_pid=""
+  tail_pid=""
 
   # Write completion sentinel file (.done)
   done_file="${log_file%.log}.done"
@@ -257,8 +222,8 @@ run_agent_runtime() {
   fi
   write_done "$status"
 
-  # Automatically ingest subagent session to claude-mem (non-blocking)
-  if [ -f "$done_file" ] && command -v bun >/dev/null 2>&1; then
+  # Opt-in ingestion of the completed session to claude-mem (non-blocking).
+  if [ "${AGENT_RELAY_CLAUDE_MEM:-}" = 1 ] && [ -f "$done_file" ] && command -v bun >/dev/null 2>&1; then
     bun "$repo_dir/scripts/ingest-to-claude-mem.js" "$done_file" >/dev/null 2>&1 &
   fi
 

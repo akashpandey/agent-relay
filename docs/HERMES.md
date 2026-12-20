@@ -63,6 +63,18 @@ mcp_servers:
 
 If the tools do not appear in an already-open chat, start a new Hermes session.
 
+## Dashboard and optional claude-mem ingestion
+
+The dashboard listens on `127.0.0.1` by default. To opt in to another
+interface, set `HOST` for `agent-dashboard` or change the host IP in the
+Compose port mapping (for example, to your Tailscale IP).
+
+Automatic claude-mem ingestion is off by default. To enable it with Bun
+installed, set `AGENT_RELAY_CLAUDE_MEM=1` in the MCP server environment. It can
+send prompts, workspace paths and names, tool inputs and results, and run
+outputs to the local worker at `http://127.0.0.1:37777`. Set
+`CLAUDE_MEM_WORKER_URL` to choose a different destination.
+
 ## Delegation permissions
 
 Codex uses `workspace-write` by default. If the sandbox cannot start, the run

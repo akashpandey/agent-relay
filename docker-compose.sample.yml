@@ -27,6 +27,7 @@ services:
     cpus: 0.5
     environment:
       - PORT=4242
+      # Listen inside the container; the published host port below controls exposure.
       - HOST=0.0.0.0
       - LOGS_DIR=/app/logs
       - PROC_DIR=/host_proc
@@ -73,5 +74,5 @@ services:
       # - ${HOME}/.codex:/codex_data:ro
 
     ports:
-      - "4242:4242"
+      - "127.0.0.1:4242:4242"
     restart: unless-stopped

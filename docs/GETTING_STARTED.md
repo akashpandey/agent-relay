@@ -134,8 +134,11 @@ cp docker-compose.sample.yml docker-compose.yml
 mkdir -p data logs
 ```
 
-Edit `docker-compose.yml`: use `"127.0.0.1:4242:4242"` as the port mapping for
-local access. Uncomment only provider mounts you use, for example
+The sample publishes `"127.0.0.1:4242:4242"` for local access. If you copied an
+older sample, update the mapping in `docker-compose.yml`. To opt in to access
+from another interface, replace the host IP in that mapping with the interface
+IP (for example, your Tailscale IP). Keep `HOST=0.0.0.0` inside the container so
+port forwarding works. Uncomment only provider mounts you use, for example
 `- ${HOME}/.codex:/codex_data:ro`. Confirm source directories exist. Mounts enable
 session history and available token/cost details; basic relay logs work without
 them. The dashboard has no login; keep sensitive logs and sessions local.
@@ -152,8 +155,12 @@ does not launch the server.
 **Foreground Node dashboard** (no Docker, stops when you close the terminal):
 
 ```bash
-HOST=127.0.0.1 agent-dashboard
+agent-dashboard
 ```
+
+The foreground server also binds to `127.0.0.1` by default. Set `HOST` to the
+interface IP to opt in to another bind address. If you change the dashboard
+address, set `DASHBOARD_URL` when running `relay dashboard` to check it.
 
 Open the same URL. Ctrl+C stops it; run the command again to restart. No
 dependency installation needed. Don't run both options on the same port.

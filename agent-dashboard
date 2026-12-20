@@ -6,7 +6,7 @@ DIR="$(cd "$(dirname "$script_path")" && pwd -P)"
 export LOGS_DIR="${AGENT_RELAY_LOG_DIR:-${SUBAGENT_LOG_DIR:-$DIR/logs}}"
 export PROC_DIR="/proc"
 export PORT="${PORT:-4242}"
-export HOST="${HOST:-0.0.0.0}"
+export HOST="${HOST:-127.0.0.1}"
 
 echo "Starting Agent Relay Dashboard on http://${HOST}:${PORT} ..."
 exec node "$DIR/dashboard/server.js"

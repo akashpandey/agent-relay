@@ -5,6 +5,7 @@ RUN apk add --no-cache tzdata procps sqlite
 
 ENV TZ=Asia/Kolkata
 ENV PORT=4242
+# Listen inside the container; bind published ports on the host (loopback by default in the sample).
 ENV HOST=0.0.0.0
 ENV NODE_ENV=production
 ENV NODE_OPTIONS="--no-warnings=ExperimentalWarning"

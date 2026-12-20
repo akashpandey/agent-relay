@@ -556,10 +556,28 @@ async function uninstallRelay(argv) {
 
   // 1. Stop dashboard (unless dry-run or disabled for tests)
   if (!dryRun && process.env.AGENT_RELAY_SKIP_STOP_DASHBOARD !== '1') {
-    if (spawnSync('docker', ['ps', '-a', '--filter', 'name=agent-relay-dashboard', '-q'], { encoding: 'utf8' }).stdout?.trim()) {
-      spawnSync('docker', ['compose', '-p', 'agent-relay', 'down'], { stdio: 'ignore' });
+    const composePath = path.join(repoDir, 'docker-compose.yml');
+    if (fs.existsSync(composePath)) {
+      const containers = spawnSync('docker', ['ps', '-q',
+        '--filter', `label=com.docker.compose.project.config_files=${composePath}`,
+        '--filter', 'label=com.docker.compose.service=agent-dashboard',
+      ], { encoding: 'utf8' }).stdout?.trim();
+      if (containers) spawnSync('docker', ['stop', ...containers.split(/\s+/)], { stdio: 'ignore' });
     }
-    spawnSync('pkill', ['-f', 'dashboard/server.js'], { stdio: 'ignore' });
+    if (process.platform === 'linux') {
+      const dashboard = path.join(repoDir, 'dashboard', 'server.js');
+      for (const pid of fs.existsSync('/proc') ? fs.readdirSync('/proc') : []) {
+        if (!/^\d+$/.test(pid)) continue;
+        try {
+          const [executable, script] = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0');
+          if (path.basename(executable) === 'node' && script === dashboard) {
+            process.kill(Number(pid), 'SIGTERM');
+          }
+        } catch {
+          // Exited, inaccessible, or otherwise not identifiable as our dashboard.
+        }
+      }
+    }
   }
 
   // 2. Remove skill symlinks (only symlinks; restore any .pre-relay-backup)

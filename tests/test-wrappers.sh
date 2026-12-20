@@ -2,8 +2,9 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-TMP_DIR="$(mktemp -d /tmp/agent-relay-test.XXXXXX)"
+TMP_DIR="$(mktemp -d "$REPO_DIR/.wrapper-test.XXXXXX")"
 trap 'rm -rf "$TMP_DIR"' EXIT
+cd "$TMP_DIR"
 
 TEST_BIN="$TMP_DIR/bin"
 TEST_LOGS="$TMP_DIR/logs"
@@ -13,6 +14,23 @@ mkdir -p "$TEST_BIN" "$TEST_LOGS" "$TEST_DATA"
 # 1. Create fake/mock provider binaries
 cat << 'EOF' > "$TEST_BIN/claude"
 #!/usr/bin/env bash
+if [[ -n "${CLEANUP_FIXTURE:-}" ]]; then
+  # Put the child in a separate group within this run's session, outside the workspace.
+  set -m
+  (
+    set +m
+    cd /
+    setsid sleep 30 &
+    echo "$!" > "$CLEANUP_FIXTURE/descendant"
+    wait
+  ) &
+  echo "$!" > "$CLEANUP_FIXTURE/owned"
+  for ((i = 0; i < 100; i++)); do
+    if [[ -f "$CLEANUP_FIXTURE/unrelated" ]]; then exit 0; fi
+    sleep 0.05
+  done
+  exit 1
+fi
 sleep 0.1
 echo "Mock Claude executed: $@"
 echo '{"type":"result","result":"{\"outcome\":\"done\",\"summary\":\"Mock claude done\",\"changedFiles\":[],\"verification\":[{\"command\":\"test\",\"status\":\"passed\"}],\"blockers\":[],\"incomplete\":[],\"nextSteps\":[]}"}'
@@ -55,6 +73,18 @@ exit 0
 EOF
 
 chmod +x "$TEST_BIN"/*
+
+cat << 'EOF' > "$TEST_BIN/bun"
+#!/bin/sh
+printf '%s\n' "$1" >> "$BUN_CALLS"
+EOF
+cat << 'EOF' > "$TEST_BIN/systemctl"
+#!/bin/sh
+exit 1
+EOF
+chmod +x "$TEST_BIN/bun" "$TEST_BIN/systemctl"
+export BUN_CALLS="$TMP_DIR/bun-calls"
+unset AGENT_RELAY_CLAUDE_MEM
 
 export PATH="$TEST_BIN:$PATH"
 export AGENT_RELAY_CLAUDE_BIN="$TEST_BIN/claude"
@@ -128,6 +158,44 @@ assert_output_contains "claude-agent stdin task" "Mock claude done" bash -c "pri
 assert_output_contains "relay help" "takeover" "$REPO_DIR/relay"
 assert_output_contains "relay takeover help" "Usage: relay takeover" "$REPO_DIR/relay" takeover
 assert_output_contains "relay opencode task" "Mock opencode done" "$REPO_DIR/relay" opencode "Complete testing"
+
+cleanup_owns_processes() (
+  mkdir "$TMP_DIR/cleanup"
+  cd "$TMP_DIR/cleanup"
+  export CLEANUP_FIXTURE="$PWD"
+  local unrelated_pid='' owned_pid='' descendant_pid=''
+  trap '[[ -z "$unrelated_pid" ]] || kill "$unrelated_pid" 2>/dev/null || true
+        [[ -z "$descendant_pid" ]] || kill "$descendant_pid" 2>/dev/null || true
+        [[ -z "$owned_pid" ]] || kill "$owned_pid" 2>/dev/null || true' EXIT
+  "$REPO_DIR/claude-agent" "Test process ownership" > /dev/null 2>&1 &
+  local wrapper_pid=$!
+  for ((i = 0; i < 100; i++)); do
+    [[ -s owned && -s descendant ]] && break
+    sleep 0.05
+  done
+  read -r owned_pid < owned || return 1
+  read -r descendant_pid < descendant || return 1
+  kill -0 "$owned_pid" "$descendant_pid" || return 1
+  sleep 30 &
+  unrelated_pid=$!
+  touch unrelated
+  wait "$wrapper_pid" || return 1
+  kill -0 "$unrelated_pid" && ! ps -o stat= -p "$owned_pid,$descendant_pid" | grep -q '^[^Z]'
+)
+
+if [[ -d /proc && $(command -v setsid) ]]; then
+  # Keep the ownership fixture's result out of the normal mock payload assertions.
+  mkdir "$TMP_DIR/cleanup-logs"
+  AGENT_RELAY_LOG_DIR="$TMP_DIR/cleanup-logs" assert_success \
+    "cleanup reaps the run child and preserves an unrelated workspace process" cleanup_owns_processes
+fi
+
+assert_success "claude-mem ingestion is off by default" test ! -e "$BUN_CALLS"
+rm -f "$BUN_CALLS"
+assert_output_contains "run with claude-mem enabled" "Mock claude done" \
+  env AGENT_RELAY_CLAUDE_MEM=1 "$REPO_DIR/claude-agent" "Test claude-mem opt-in"
+assert_success "claude-mem opt-in invokes the ingestion script" \
+  grep -Fx "$REPO_DIR/scripts/ingest-to-claude-mem.js" "$BUN_CALLS"
 
 # Test log file creation
 assert_success "all runs persist result payloads" node --input-type=module -e '

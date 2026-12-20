@@ -18,6 +18,7 @@ We will review reports promptly and publish patches with proper credit.
    - Always run agents in trusted repositories or disposable git worktrees (`git worktree add ...`).
 2. **Secrets & Logs**:
    - Run logs are saved locally under `~/agent-relay/logs/` (or the directory specified by `AGENT_RELAY_LOG_DIR`).
-   - These logs may contain prompts, tool outputs, and repository snippets generated during agent execution. They are created with default user file permissions and are never transmitted to external telemetry servers.
+   - These logs may contain prompts, tool outputs, and repository snippets generated during agent execution. They are created with default user file permissions.
+   - Automatic claude-mem ingestion is off unless `AGENT_RELAY_CLAUDE_MEM=1`. When enabled, it can send prompts, workspace paths and names, tool inputs and results, and run outputs to `http://127.0.0.1:37777`. `CLAUDE_MEM_WORKER_URL` changes the destination, which may be remote.
 3. **Local Dashboard**:
-   - The monitoring dashboard binds to `127.0.0.1` by default and is intended solely for local workstation access. Do not expose its port directly to untrusted public networks without an authenticated reverse proxy.
+   - The monitoring dashboard and sample Compose port bind to `127.0.0.1` by default. To deliberately bind elsewhere, set `HOST` for the standalone dashboard or change the host IP in the Compose port mapping (for example, to your Tailscale IP). Do not expose its port directly to untrusted public networks without an authenticated reverse proxy.

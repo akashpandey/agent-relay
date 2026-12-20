@@ -47,7 +47,8 @@ Then stay in the AI chat you're already using and prompt naturally:
 
 - **MCP Server (`agent-relay-mcp`) + Skill (`SKILL.md`):** Lets Claude Code, Codex, OpenCode, and Antigravity launch, monitor, wait on, cancel, and resume each other natively.
 - **Unified CLI (`relay`):** Run any provider directly (`relay codex "..."`, `relay claude "..."`, `relay opencode "..."`, `relay antigravity "..."`) or hand off mid-task (`relay takeover . codex`).
-- **Live Local Dashboard (`http://localhost:4242`):** Real-time log streaming, tool-call breakdown, diffs, session history, and one-click stop/resume backed by local SQLite.
+- **Live Local Dashboard (`http://127.0.0.1:4242`):** Real-time log streaming, tool-call breakdown, diffs, session history, and one-click stop/resume backed by local SQLite. The dashboard binds to loopback by default. To deliberately use another interface, set `HOST` for `agent-dashboard` or change the host IP in the Compose port mapping (for example, to your Tailscale IP).
+- **Optional claude-mem ingestion:** Off by default. Set `AGENT_RELAY_CLAUDE_MEM=1` in the wrapper or MCP server environment to send prompts, workspace paths and names, tool inputs and results, and run outputs to the local claude-mem worker at `http://127.0.0.1:37777` (override with `CLAUDE_MEM_WORKER_URL`).
 - **Reliable Process & Watchdog Management:** Non-interactive execution, completion watchdog that only trusts genuine provider events (never tool output), and orphan/systemd cleanup.
 - **Dynamic Model Aliases & Routing:** Use stable aliases (`latest`, `glm`, `sol`, `flash`) and repo/global routing rules instead of hardcoding model IDs.
 

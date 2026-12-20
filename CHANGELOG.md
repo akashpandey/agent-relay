@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [1.14.2] - 2026-12-20
+
+### Security
+
+- Wrapper cleanup signals only processes owned by the run (its session and process descendants). Processes the delegate deliberately detaches from the run, such as a dev server started with `nohup` or `setsid` whose parent then exits, are no longer killed when the run ends; stop them yourself. Uninstall stops only dashboards identified as belonging to this installation.
+- The standalone dashboard and sample Compose port now bind to loopback by default. Update older Compose port mappings to `127.0.0.1:4242:4242`; deliberately set `HOST` for standalone or the host-side Compose IP if you need another interface.
+- Automatic claude-mem ingestion now requires `AGENT_RELAY_CLAUDE_MEM=1`. The manual ingestion script remains available.
+
 ## [1.14.1] - 2026-12-17
 
 ### Security

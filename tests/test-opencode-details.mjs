@@ -86,7 +86,7 @@ test('JSON event fallback recovers details only after the output marker', () => 
   assert.equal(parsed.cost, 0.02);
 });
 
-test('detail request repairs an incomplete cached run', async () => {
+test('dashboard binds to loopback by default and repairs an incomplete cached run', async () => {
   const stat = fs.statSync(log);
   upsertRun({ filename: file, provider: 'opencode', pid: 99999999, workspace: '/tmp',
     sessionId: 'log-session', status: 'completed', startTime: '2026-10-21T13:00:00Z',
@@ -98,9 +98,13 @@ test('detail request repairs an incomplete cached run', async () => {
   const port = socket.address().port;
   socket.close();
   await once(socket, 'close');
+  const env = { ...process.env, PORT: String(port), LOGS_DIR: logDir, PROC_DIR: dir };
+  delete env.HOST;
   const child = spawn(process.execPath, ['dashboard/server.js'], { cwd: path.resolve(import.meta.dirname, '..'),
-    env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', LOGS_DIR: logDir, PROC_DIR: dir },
-    stdio: 'ignore' });
+    env, stdio: ['ignore', 'pipe', 'ignore'] });
+  let stdout = '';
+  child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk; });
+  const exited = once(child, 'exit');
   try {
     let data;
     for (let i = 0; i < 50; i++) {
@@ -111,11 +115,20 @@ test('detail request repairs an incomplete cached run', async () => {
       await new Promise(resolve => setTimeout(resolve, 50));
     }
     assert.ok(data, 'dashboard started');
+    assert.ok(stdout.includes(`http://127.0.0.1:${port}`), stdout);
     assert.equal(data.markdownSummary, 'Finished the work.');
     assert.equal(data.toolCalls.length, 1);
     assert.equal(data.tokens.total, 9);
   } finally {
     child.kill('SIGTERM');
-    await once(child, 'exit');
+    await exited;
   }
+});
+
+test('sample Compose publishes dashboard ports only on loopback', () => {
+  const compose = fs.readFileSync(new URL('../docker-compose.sample.yml', import.meta.url), 'utf8');
+  const ports = compose.match(/^    ports:\s*\n((?:^      - .+\n)+)/m);
+  assert.ok(ports, 'sample has a dashboard ports list');
+  const mappings = ports[1].trim().split('\n').map(line => line.trim().slice(2).replace(/["']/g, ''));
+  assert.deepEqual(mappings, ['127.0.0.1:4242:4242']);
 });

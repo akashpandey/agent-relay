@@ -38,3 +38,6 @@ coverage/
 !.agents/
 !.agents/plugins/
 !.agents/plugins/marketplace.json
+
+# wrapper test fixtures (tests/test-wrappers.sh)
+.wrapper-test.*/
