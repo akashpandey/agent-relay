@@ -486,7 +486,7 @@ function renderActiveCards(activeRuns) {
         <div class="active-card-top">
           <div class="card-provider-group">
             <span class="provider-pill ${providerClass}">${escapeHtml(run.provider)}</span>
-            <span class="model-badge">${escapeHtml(run.model)}</span>
+            <span class="model-badge" title="${escapeHtml(run.model)}">${escapeHtml(run.model)}</span>
           </div>
           <span class="active-clock" data-start="${run.startTime || ''}">${ICONS.clock} <span>${escapeHtml(run.durationHuman || '0s')}</span></span>
         </div>
@@ -497,8 +497,8 @@ function renderActiveCards(activeRuns) {
           <span style="color: var(--text-dim); font-size: 0.75rem;">(PID: ${run.pid})</span>
         </div>
 
-        <div class="active-prompt-preview">
-          ${escapeHtml(run.task || 'Executing agent instructions...')}
+        <div class="active-prompt-preview" title="${escapeHtml(run.task || '')}">
+          <span class="active-prompt-text">${escapeHtml(run.task || 'Executing agent instructions...')}</span>
         </div>
 
         <div class="active-action-row">

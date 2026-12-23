@@ -746,9 +746,17 @@ kbd {
   padding: 0.6rem 0.8rem;
   border-radius: 6px;
   border: 1px solid var(--border-subtle);
-  max-height: 70px;
+}
+
+/* Clamp on the inner text so the cut lands on a whole line with an ellipsis;
+   clamping the padded box itself leaves part of the next line in the padding. */
+.active-prompt-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .active-action-row {
@@ -2495,6 +2503,41 @@ kbd {
     gap: 0.5rem;
     text-align: center;
   }
+
+  /* History cards: name the slots so the right column sizes to its content.
+     With `1fr auto` and the desktop `td { overflow: hidden }`, the auto column
+     collapsed to ~87px, clipping the model name and hiding the CLI button. */
+  .history-table tr {
+    grid-template-columns: minmax(0, 1fr) max-content;
+    grid-template-areas:
+      "time provider"
+      "workspace workspace"
+      "task task"
+      "duration action"
+      "tokens action";
+  }
+
+  .history-table .col-time { grid-area: time; }
+  .history-table .col-provider { grid-area: provider; max-width: 55vw; min-width: 0; }
+  .history-table .col-workspace { grid-area: workspace; }
+  .history-table .col-task { grid-area: task; }
+  .history-table .col-task .task-preview-cell { min-width: 0; }
+  .history-table .col-duration { grid-area: duration; }
+  .history-table .col-tokens { grid-area: tokens; }
+  .history-table .col-action { grid-area: action; overflow: visible; }
+
+  /* Active cards: let a long model ID shrink with an ellipsis instead of
+     wrapping mid-name, and let the buttons wrap on very narrow screens. */
+  .active-card-top { gap: 0.5rem; min-width: 0; }
+  .card-provider-group { min-width: 0; flex: 1 1 auto; }
+  .card-provider-group .model-badge {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .active-clock { flex-shrink: 0; white-space: nowrap; }
+  .active-card-actions { flex-wrap: wrap; }
 
   /* 7. Fullscreen Modal Dialog Mobile Optimization */
   .fullscreen-modal {
