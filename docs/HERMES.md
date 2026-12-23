@@ -100,6 +100,12 @@ requested model fallback attempts. If the MCP client cannot display a form, or
 the user declines or does not respond, no provider is launched. Standalone
 CLI permission behavior is unchanged. A git worktree is not a sandbox.
 
+The confirmation is answered by the MCP client. A client configured to
+approve everything automatically answers it without asking you: Codex with
+`approval_policy = "never"` accepts it immediately. Use an asking approval
+policy in any harness you let launch these modes, or keep the Codex opt-in off
+for that harness.
+
 ## First task
 
 > *"Use agent-relay to have Claude (haiku, low effort) read `calc.py` in

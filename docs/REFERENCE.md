@@ -765,6 +765,12 @@ Environment variables:
   and an affirmative, per-launch MCP elicitation response before spawning.
   The server ignores any inherited `CODEX_SANDBOX` default.
 - `AGENT_RELAY_SESSION` - optional Codex session ID to resume
+- `AGENT_RELAY_CODEX_BIN` - absolute path to the Codex CLI. Without it the wrapper
+  searches `PATH`, then `~/.local/bin`, `$NVM_BIN`, the newest `~/.nvm/versions/node/*/bin`,
+  `~/.npm-global/bin`, `~/.bun/bin`, `~/.volta/bin`, `/usr/local/bin` and `/opt/homebrew/bin`
+  (the same applies to `AGENT_RELAY_CLAUDE_BIN`, `AGENT_RELAY_AGY_BIN` and
+  `AGENT_RELAY_OPENCODE_BIN`, which also checks `~/.opencode/bin`). If none is found,
+  the run fails with exit 127 and a `cannot find the <cli> CLI` message in its log.
 - `CODEX_TIMEOUT` - timeout in seconds, default `7200`
 - `CODEX_LOGS` - set to `0` to suppress the wrapper log banner
 - `AGENT_RELAY_LOG_DIR` - directory for the run's tee'd log file, default `~/agent-relay/logs`

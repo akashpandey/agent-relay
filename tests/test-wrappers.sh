@@ -197,6 +197,35 @@ assert_output_contains "run with claude-mem enabled" "Mock claude done" \
 assert_success "claude-mem opt-in invokes the ingestion script" \
   grep -Fx "$REPO_DIR/scripts/ingest-to-claude-mem.js" "$BUN_CALLS"
 
+# MCP hosts can start agent-relay with a PATH that lacks the provider's install
+# dir (for example nvm's bin). Resolve common locations, and when the CLI is
+# truly missing, fail with a clear message instead of systemd-run's
+# "Failed to find executable".
+provider_path_fixture() (
+  local home="$TMP_DIR/home-$1" bin="$TMP_DIR/minbin-$1"
+  mkdir -p "$home" "$bin" "$TMP_DIR/resolve-logs-$1"
+  for tool in "$TEST_BIN"/*; do
+    case "$(basename "$tool")" in codex|claude|opencode|agy) ;; *) ln -s "$tool" "$bin/" ;; esac
+  done
+  ln -s "$(command -v node)" "$bin/node"
+  if [ "$1" = nvm ]; then
+    mkdir -p "$home/.nvm/versions/node/v99.0.0/bin"
+    cp "$TEST_BIN/codex" "$home/.nvm/versions/node/v99.0.0/bin/codex"
+  fi
+  cd "$TMP_DIR/cleanup" 2>/dev/null || cd "$TMP_DIR"
+  env -u AGENT_RELAY_CODEX_BIN -u SUBAGENT_CODEX_BIN -u NVM_BIN HOME="$home" \
+    PATH="$bin:/usr/bin:/bin" AGENT_RELAY_LOG_DIR="$TMP_DIR/resolve-logs-$1" \
+    "$REPO_DIR/codex-agent" "Test provider resolution" 2>&1
+  echo "exit=$?"
+  cat "$TMP_DIR/resolve-logs-$1"/*.log 2>/dev/null
+)
+assert_output_contains "codex-agent finds codex in nvm when PATH lacks it" "Mock codex done" \
+  provider_path_fixture nvm
+assert_output_contains "codex-agent explains a missing codex CLI" \
+  "cannot find the codex CLI.*AGENT_RELAY_CODEX_BIN" provider_path_fixture missing
+assert_output_contains "a missing codex CLI fails the run with exit 127" "exit=127" \
+  provider_path_fixture missing2
+
 # Test log file creation
 assert_success "all runs persist result payloads" node --input-type=module -e '
   import fs from "node:fs";

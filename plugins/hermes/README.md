@@ -55,6 +55,9 @@ Launch long tasks with `run_agent` and `wait: false`, then call `wait_for_run`
   (including any requested OpenCode model fallback), not individual child
   actions. This package also marks the MCP server `trust: untrusted`. Use
   trusted repositories; a worktree is not a sandbox.
+- **The confirmation is only as strong as the client.** A client set to
+  approve everything automatically answers it without asking the user (for
+  example Codex with `approval_policy = "never"`). Hermes asks the user.
 - **Codex fails closed.** It defaults to `workspace-write` and never retries
   without the sandbox. Unrestricted Codex access is disabled by default; a
   local owner must explicitly opt in outside MCP, and a specific call must

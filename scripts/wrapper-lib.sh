@@ -118,6 +118,15 @@ kill_process_group() {
 run_agent_runtime() {
   printf 'agent: provider=%s workspace=%s model=%s session=%s\nagent-unit: %s\nTask:\n%s\n\n---\n\n' \
     "$provider_name" "$workspace" "$done_model" "${resume_session:-new}" "$done_unit" "$user_prompt" > "$log_file"
+  if [ "$runner_bin" = "$repo_dir/scripts/missing-provider" ]; then
+    case "$provider_name" in
+      antigravity) _missing_cli=agy; _missing_var=AGENT_RELAY_AGY_BIN ;;
+      *) _missing_cli="$provider_name"; _missing_var="AGENT_RELAY_$(printf '%s' "$provider_name" | tr '[:lower:]' '[:upper:]')_BIN" ;;
+    esac
+    _missing_msg="$provider_name-agent: cannot find the $_missing_cli CLI on PATH or in ~/.local/bin, nvm, ~/.npm-global/bin, ~/.bun/bin, ~/.volta/bin or /usr/local/bin. The MCP server's PATH can differ from your shell's: install it there, or set $_missing_var to its absolute path."
+    printf '%s\n' "$_missing_msg" >> "$log_file"
+    printf '%s\n' "$_missing_msg" >&2
+  fi
 
   # Register run start in SQLite database immediately
   mark_output_start

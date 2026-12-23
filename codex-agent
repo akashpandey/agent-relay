@@ -3,6 +3,7 @@ set -eu
 
 script_path="$(readlink -f "$0" 2>/dev/null || realpath "$0" 2>/dev/null || echo "$0")"
 repo_dir="$(cd "$(dirname "$script_path")" && pwd -P)"
+. "$repo_dir/scripts/provider-bin.sh"
 
 workspace="$(pwd -P)"
 canonical_workspace=""
@@ -87,7 +88,7 @@ fi
 
 log_flag="${CODEX_LOGS:-1}"
 sandbox="${CODEX_SANDBOX:-workspace-write}"
-codex_bin="${AGENT_RELAY_CODEX_BIN:-${SUBAGENT_CODEX_BIN:-$(command -v codex 2>/dev/null || echo "codex")}}"
+codex_bin="${AGENT_RELAY_CODEX_BIN:-${SUBAGENT_CODEX_BIN:-$(provider_bin codex)}}"
 
 # Let Codex initialize the requested sandbox. A failed sandbox launch is a
 # failed run, not permission to retry with an unrestricted process.

@@ -4,6 +4,20 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [1.14.4] - 2026-12-23
+
+### Fixed
+
+- Wrappers find provider CLIs outside the MCP server's `PATH` (`~/.local/bin`, nvm, npm-global, bun, Volta, `/usr/local/bin`, Homebrew, and `~/.opencode/bin` for OpenCode). When a CLI is truly missing, the run fails with exit 127 and a `cannot find the <cli> CLI` message naming the `AGENT_RELAY_<PROVIDER>_BIN` override, instead of systemd-run's bare `Failed to find executable`.
+
+### Changed
+
+- The bundled skill tells orchestrators that unrestricted Codex is enabled only by the server owner in the harness's MCP config. On `Unrestricted Codex access is disabled` they must stop and explain how to opt in, never set `AGENT_RELAY_ALLOW_UNSANDBOXED_CODEX` or `CODEX_SANDBOX` themselves or switch to the CLI. It also explains host sandbox failures (`bwrap ... Permission denied`) and the missing-CLI message.
+
+### Security
+
+- Documented that the per-launch MCP confirmation is answered by the client: a client configured to approve everything automatically (for example Codex with `approval_policy = "never"`) accepts it without asking the user.
+
 ## [1.14.3] - 2026-12-20
 
 ### Changed

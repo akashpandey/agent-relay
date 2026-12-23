@@ -3,6 +3,7 @@ set -eu
 
 script_path="$(readlink -f "$0" 2>/dev/null || realpath "$0" 2>/dev/null || echo "$0")"
 repo_dir="$(cd "$(dirname "$script_path")" && pwd -P)"
+. "$repo_dir/scripts/provider-bin.sh"
 
 timeout="${AGY_PRINT_TIMEOUT:-120m}"
 timeout_spec="$timeout"
@@ -16,7 +17,7 @@ fi
 export PGCONNECT_TIMEOUT="${PGCONNECT_TIMEOUT:-5}"
 export CURL_CONNECT_TIMEOUT="${CURL_CONNECT_TIMEOUT:-10}"
 
-agy_bin="${AGENT_RELAY_AGY_BIN:-${SUBAGENT_AGY_BIN:-$(command -v agy 2>/dev/null || echo "$HOME/.local/bin/agy")}}"
+agy_bin="${AGENT_RELAY_AGY_BIN:-${SUBAGENT_AGY_BIN:-$(provider_bin agy)}}"
 
 if [ "${1:-}" = "--models" ]; then
   if [ "$#" -ne 1 ]; then

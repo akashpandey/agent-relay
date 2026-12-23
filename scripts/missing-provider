@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stand-in for a provider CLI that could not be found. The wrapper has already
+# written the specific reason into the run log; exit like a missing command.
+echo "agent-relay: provider CLI not found; see the message above or set AGENT_RELAY_<PROVIDER>_BIN." >&2
+exit 127

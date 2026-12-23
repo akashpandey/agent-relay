@@ -3,6 +3,7 @@ set -eu
 
 script_path="$(readlink -f "$0" 2>/dev/null || realpath "$0" 2>/dev/null || echo "$0")"
 repo_dir="$(cd "$(dirname "$script_path")" && pwd -P)"
+. "$repo_dir/scripts/provider-bin.sh"
 
 workspace="$(pwd -P)"
 canonical_workspace=""
@@ -86,7 +87,7 @@ log_dir="${AGENT_RELAY_LOG_DIR:-${SUBAGENT_LOG_DIR:-$repo_dir/logs}}"
 mkdir -p "$log_dir"
 log_file="$log_dir/$(date +%Y%m%dT%H%M%S)-claude-$$.log"
 unit="local-agent-claude-$$"
-claude_bin="${AGENT_RELAY_CLAUDE_BIN:-${SUBAGENT_CLAUDE_BIN:-$(command -v claude 2>/dev/null || echo "$HOME/.local/bin/claude")}}"
+claude_bin="${AGENT_RELAY_CLAUDE_BIN:-${SUBAGENT_CLAUDE_BIN:-$(provider_bin claude)}}"
 use_systemd=0
 if command -v systemd-run >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
   use_systemd=1
