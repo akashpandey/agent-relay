@@ -513,8 +513,11 @@ function writeFileAtomic(filePath, content) {
     fs.accessSync(target, fs.constants.W_OK);
   } catch (err) {
     if (err.code !== 'ENOENT') throw err;
+    let isLink = false;
+    try { isLink = fs.lstatSync(filePath).isSymbolicLink(); } catch {}
+    if (isLink) throw new Error(`${displayPath(filePath)} is a symlink to a missing file; not overwriting`);
   }
-  const tmp = `${target}.agent-relay-${process.pid}-${crypto.randomBytes(6).toString('hex')}.tmp`;
+  const tmp = path.join(path.dirname(target), `.agent-relay-${crypto.randomBytes(6).toString('hex')}.tmp`);
   let created = false;
   try {
     const fd = fs.openSync(tmp, 'wx', mode ?? 0o666);

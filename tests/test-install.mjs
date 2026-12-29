@@ -465,6 +465,21 @@ test('relay install updates a symlinked Antigravity config through the link', ()
   }
 });
 
+test('relay install leaves a dangling Antigravity config symlink alone', () => {
+  const fixture = testEnv(['agy']);
+  try {
+    const cfgDir = path.join(fixture.home, '.gemini', 'config');
+    fs.mkdirSync(cfgDir, { recursive: true });
+    const link = path.join(cfgDir, 'mcp_config.json');
+    fs.symlinkSync(path.join(fixture.home, 'missing', 'agy-mcp.json'), link);
+    const result = runInstall(fixture.env);
+    assert.match(result.stdout + result.stderr, /symlink to a missing file; not overwriting/);
+    assert.equal(fs.lstatSync(link).isSymbolicLink(), true);
+  } finally {
+    fs.rmSync(fixture.dir, { recursive: true, force: true });
+  }
+});
+
 test('relay install creates a new Antigravity config with the umask mode', () => {
   const fixture = testEnv(['agy']);
   try {
