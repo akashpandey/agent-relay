@@ -38,6 +38,16 @@ test('Hermes portable package pins the MCP server to the package version', () =>
   // Env entries may only forward the user's own variables; never hard-code values or secrets.
   for (const [key, value] of Object.entries(server.env || {})) assert.equal(value, `\${${key}}`);
   assert.equal(plugin.extensions['com.nousresearch.hermes'].servers['agent-relay'].trust, 'untrusted');
+
+  // Hermes plugin README must not recommend an unpinned global install.
+  const hermesReadme = fs.readFileSync(path.join(root, 'plugins/hermes/README.md'), 'utf8');
+  assert.doesNotMatch(hermesReadme, /npm install -g @akashpandey\/agent-relay(?!@)/);
+
+  // Hermes docs must pin the package version and preserve trust: untrusted in manual MCP setup.
+  const hermesDoc = fs.readFileSync(path.join(root, 'docs/HERMES.md'), 'utf8');
+  assert.doesNotMatch(hermesDoc, /npm install -g @akashpandey\/agent-relay(?!@)/);
+  assert.match(hermesDoc, new RegExp(`@akashpandey/agent-relay@${version.replace(/\./g, '\\.')}`));
+  assert.match(hermesDoc, /trust:\s*untrusted/);
 });
 
 test('native plugin bundles point to real skills and the installed host server', () => {

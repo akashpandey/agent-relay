@@ -226,6 +226,9 @@ assert_output_contains "codex-agent explains a missing codex CLI" \
 assert_output_contains "a missing codex CLI fails the run with exit 127" "exit=127" \
   provider_path_fixture missing2
 
+assert_output_contains "relay opencode --model sets OPENCODE_MODEL instead of leaking into prompt" \
+  "model=openai/gpt-6.2-sol" "$REPO_DIR/relay" opencode --model openai/gpt-6.2-sol "Test model flag"
+
 # Test log file creation
 assert_success "all runs persist result payloads" node --input-type=module -e '
   import fs from "node:fs";

@@ -35,8 +35,8 @@ const cmdName = process.env.AGENT_RELAY_CLI_NAME || process.env.SUBAGENT_CLI_NAM
 
 function usage() {
   console.log(`Usage:
-  ${cmdName} <provider> [wrapper-args...] "task"
-  ${cmdName} <workspace> <provider> [wrapper-args...] "task"
+  ${cmdName} <provider> [--model <model>] [wrapper-args...] "task"
+  ${cmdName} <workspace> <provider> [--model <model>] [wrapper-args...] "task"
   ${cmdName} route [workspace] <route> "task"
   ${cmdName} takeover [workspace] <provider> [instructions...] [--model <model>]
   ${cmdName} init [--tui]
@@ -888,9 +888,9 @@ function openRun(argv) {
 }
 
 async function dashboardStatus() {
-  const url = process.env.DASHBOARD_URL || 'http://localhost:4242';
+  const url = (process.env.DASHBOARD_URL || 'http://127.0.0.1:4242').replace(/\/+$/, '');
   try {
-    const res = await fetch(`${url}/api/stats`);
+    const res = await fetch(`${url}/api/health`);
     console.log(`${res.ok ? 'OK' : 'FAIL'}\t${url}`);
     process.exit(res.ok ? 0 : 1);
   } catch (err) {
@@ -1159,10 +1159,47 @@ if (args[0] === 'models') {
 
 if (args[0] === 'probe') process.exit(await runProbeCommand(args.slice(1)));
 
-if (providers.has(args[0])) runProvider(args[0], args.slice(1));
+function extractModelArg(rawArgs) {
+  const rest = [];
+  let model = null;
+  for (let i = 0; i < rawArgs.length; i++) {
+    const arg = rawArgs[i];
+    if (arg === '--') {
+      rest.push(...rawArgs.slice(i));
+      break;
+    }
+    if (arg === '--model') {
+      if (i + 1 >= rawArgs.length || !rawArgs[i + 1]) {
+        console.error(`${cmdName}: --model requires a value`);
+        process.exit(2);
+      }
+      model = rawArgs[++i];
+      continue;
+    }
+    if (arg.startsWith('--model=')) {
+      const val = arg.slice('--model='.length);
+      if (!val) {
+        console.error(`${cmdName}: --model requires a value`);
+        process.exit(2);
+      }
+      model = val;
+      continue;
+    }
+    rest.push(arg);
+  }
+  return { args: rest, model };
+}
+
+if (providers.has(args[0])) {
+  const parsed = extractModelArg(args.slice(1));
+  runProvider(args[0], parsed.args, null, parsed.model);
+}
 
 const workspace = resolveWorkspace(args[0]);
-if (workspace && providers.has(args[1])) runProvider(args[1], args.slice(2), workspace);
+if (workspace && providers.has(args[1])) {
+  const parsed = extractModelArg(args.slice(2));
+  runProvider(args[1], parsed.args, workspace, parsed.model);
+}
 
 console.error(`${cmdName}: unknown command, provider, or workspace: ${args[0]}`);
 usage();

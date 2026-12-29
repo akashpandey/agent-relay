@@ -24,9 +24,15 @@ if (process.argv.includes('--inside')) {
     for (let attempt = 0; attempt < 30; attempt++) {
       try {
         const url = output.match(/running with SQLite engine at: (http:\/\/127\.0\.0\.1:[1-9]\d*)/)?.[1];
-        if (url) {
-          const res = await fetch(`${url}/api/stats`, { signal: AbortSignal.timeout(1000) });
-          if (res.ok) { ready = true; break; }
+        const token = output.match(/#token=([0-9a-f]{64})/)?.[1];
+        if (url && token) {
+          const health = await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(1000) });
+          const unauth = await fetch(`${url}/api/stats`, { signal: AbortSignal.timeout(1000) });
+          const authed = await fetch(`${url}/api/stats`, {
+            headers: { Authorization: `Bearer ${token}` },
+            signal: AbortSignal.timeout(1000),
+          });
+          if (health.ok && unauth.status === 401 && authed.ok) { ready = true; break; }
         }
       } catch {}
       await new Promise(resolve => setTimeout(resolve, 100));

@@ -15,59 +15,52 @@ Requirements: Linux, macOS, or WSL2; Node.js >= 22.5.0; the `hermes` CLI; and at
 least one logged-in provider CLI (`claude`, `codex`, `opencode`, or `agy`) to
 delegate to.
 
-```bash
-npm install -g @akashpandey/agent-relay
-relay install            # or: relay install --tui (Hermes Agent appears in the harness list)
-```
-
-When `hermes` is installed, `relay install`:
-
-- registers the MCP server with `hermes mcp add agent-relay --command ~/.local/bin/agent-relay-mcp`
-  (skipped if `hermes mcp get agent-relay` already finds it), and
-- links the skill to `$HERMES_HOME/skills/agent-relay` (default `~/.hermes`).
-
-`relay uninstall` removes both (`relay uninstall --dry-run` previews).
-
-### As a Hermes plugin
+### Recommended: Hermes plugin (pinned, untrusted)
 
 `plugins/hermes/` is a portable Agent Plugins v1 package (MCP server + skill)
 that runs the server pinned to the release with
 `npx -y -p @akashpandey/agent-relay@<version> agent-relay-mcp`. It marks the
 server `trust: untrusted`, so Hermes asks before each agent-relay tool call.
-Once it is listed in the Hermes plugin catalog:
 
 ```bash
 hermes plugins install agent-relay
 hermes plugins enable agent-relay
 ```
 
-If you also ran `relay install`, its `config.yaml` entry (same server name)
-replaces the package's command, so Hermes, the `relay` CLI, and the dashboard
-share one run history; the package's `untrusted` setting still applies unless
-that entry sets `trust: full`. The package skill appears as
-`agent-relay:agent-relay`, next to the `agent-relay` skill linked by `relay install`.
+### Manual registration (preserving untrusted mode)
 
-### Manual registration
-
-```bash
-hermes mcp add agent-relay --command ~/.local/bin/agent-relay-mcp
-```
-
-or in `~/.hermes/config.yaml`:
+If you register the MCP server manually in `~/.hermes/config.yaml` (using a
+pinned `npx` command or a local checkout), preserve `trust: untrusted`:
 
 ```yaml
 mcp_servers:
   agent-relay:
-    command: /home/you/.local/bin/agent-relay-mcp   # bare `agent-relay-mcp` works if it is on Hermes' PATH
+    command: npx
+    args: ["-y", "-p", "@akashpandey/agent-relay@1.14.5", "agent-relay-mcp"]
+    trust: untrusted
 ```
+
+If you register with `hermes mcp add` against a local binary, add
+`trust: untrusted` under `mcp_servers.agent-relay` in `~/.hermes/config.yaml`
+so Hermes continues to require approval before each tool call.
 
 If the tools do not appear in an already-open chat, start a new Hermes session.
 
 ## Dashboard and optional claude-mem ingestion
 
-The dashboard listens on `127.0.0.1` by default. To opt in to another
-interface, set `HOST` for `agent-dashboard` or change the host IP in the
-Compose port mapping (for example, to your Tailscale IP).
+The optional dashboard listens on `127.0.0.1` by default and requires per-start
+authentication for all private reads and actions. On startup it generates a
+random token (printed in the startup URL `#token=<token>` and written with
+`0600` permissions to `data/dashboard.token`, or configured via
+`AGENT_RELAY_DASHBOARD_TOKEN`). Browser access exchanges the token via
+`POST /api/auth/login` for an `HttpOnly; SameSite=Strict` session cookie;
+direct API calls pass `Authorization: Bearer <token>`. The server validates
+`Host` and `Origin` headers without wildcard CORS, exposes `/api/health` for
+unauthenticated liveness checks, and verifies process ownership before
+signaling processes. To opt in to another interface, set `HOST` for
+`agent-dashboard` (and `AGENT_RELAY_DASHBOARD_ALLOWED_HOSTS` for custom
+hostnames) or change the host IP in the Compose port mapping (for example, to
+your Tailscale IP).
 
 Automatic claude-mem ingestion is off by default. To enable it with Bun
 installed, set `AGENT_RELAY_CLAUDE_MEM=1` in the MCP server environment. It can

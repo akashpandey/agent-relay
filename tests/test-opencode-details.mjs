@@ -98,23 +98,30 @@ test('dashboard binds to loopback by default and repairs an incomplete cached ru
   const port = socket.address().port;
   socket.close();
   await once(socket, 'close');
-  const env = { ...process.env, PORT: String(port), LOGS_DIR: logDir, PROC_DIR: dir };
+  const tokenFile = path.join(dir, 'dashboard.token');
+  const env = { ...process.env, PORT: String(port), LOGS_DIR: logDir, PROC_DIR: dir, AGENT_RELAY_DASHBOARD_TOKEN_FILE: tokenFile };
   delete env.HOST;
+  delete env.AGENT_RELAY_DASHBOARD_TOKEN;
   const child = spawn(process.execPath, ['dashboard/server.js'], { cwd: path.resolve(import.meta.dirname, '..'),
     env, stdio: ['ignore', 'pipe', 'ignore'] });
   let stdout = '';
   child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk; });
   const exited = once(child, 'exit');
   try {
-    let data;
+    let token = '';
     for (let i = 0; i < 50; i++) {
-      try {
-        const response = await fetch(`http://127.0.0.1:${port}/api/runs/${file}`);
-        if (response.ok) { data = await response.json(); break; }
-      } catch {}
+      const match = stdout.match(/#token=([0-9a-f]{64})/);
+      if (match) { token = match[1]; break; }
       await new Promise(resolve => setTimeout(resolve, 50));
     }
-    assert.ok(data, 'dashboard started');
+    assert.ok(token, `dashboard printed per-start token: ${stdout}`);
+    const unauth = await fetch(`http://127.0.0.1:${port}/api/runs/${file}`);
+    assert.equal(unauth.status, 401, 'unauthenticated /api/runs/:file must return 401');
+    const response = await fetch(`http://127.0.0.1:${port}/api/runs/${file}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(response.status, 200);
+    const data = await response.json();
     assert.ok(stdout.includes(`http://127.0.0.1:${port}`), stdout);
     assert.equal(data.markdownSummary, 'Finished the work.');
     assert.equal(data.toolCalls.length, 1);

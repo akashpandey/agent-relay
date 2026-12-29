@@ -11,7 +11,7 @@ Delegate tasks across four providers: OpenCode, Antigravity, Claude Code, and Co
 
 Requires the host agent-relay installation, Node.js 24+ (recommended), and at least one authenticated provider CLI. Run `relay --help` to check installation. Native plugins are available for Claude Code, Codex, Antigravity CLI, and OpenCode; see `docs/PLUGINS.md` in the host checkout. Plugins connect to the installed host MCP server; they do not install providers or start the dashboard. Hermes Agent connects through the same MCP server (registered by `relay install`); it can delegate but is not a delegation target.
 
-`relay dashboard` checks HTTP availability. Start the server separately using Docker or `HOST=127.0.0.1 agent-dashboard`, following `docs/GETTING_STARTED.md`. `relay doctor` checks a specific Docker/hook setup; missing optional hooks do not invalidate a working Node dashboard. Logs and data default to the installed checkout's `logs/` and `data/subagents.db`; apply overrides consistently across wrappers, MCP, and dashboard.
+`relay dashboard` checks HTTP availability via `/api/health`. Start the server separately using Docker or `HOST=127.0.0.1 agent-dashboard`, following `docs/GETTING_STARTED.md`. Every dashboard start generates a random per-start authentication token (printed in the startup URL `#token=<token>` and written with `0600` permissions to `data/dashboard.token`, or set via `AGENT_RELAY_DASHBOARD_TOKEN`). Private API reads, streams, and actions require either an `HttpOnly; SameSite=Strict` browser session cookie (from `POST /api/auth/login`) or `Authorization: Bearer <token>`, plus a valid same-origin `Host`/`Origin` (no wildcard CORS). `relay doctor` checks a specific Docker/hook setup; missing optional hooks do not invalidate a working Node dashboard. Logs and data default to the installed checkout's `logs/` and `data/subagents.db`; apply overrides consistently across wrappers, MCP, and dashboard.
 
 Discover MCP tool identifiers from the harness. Antigravity uses the plugin-prefixed server `agent-relay_agent-relay`, although its interactive menu displays `agent-relay`. Avoid duplicate manual and plugin MCP registrations. Verify actual tool results: model summaries and successful harness exits can misreport counts or hide failed tool calls.
 
@@ -27,6 +27,7 @@ relay probe claude --model sonnet
 relay probe opencode --model zai-coding-plan/glm-5.2 --timeout 30 --json
 relay dashboard
 relay my-app opencode "Task prompt..."
+relay opencode --model openai/gpt-6.2-sol "Task prompt..."
 relay codex "Task prompt in the current directory..."
 relay route my-app ui "Update the settings layout"
 relay attention my-app
@@ -235,7 +236,7 @@ Use `agent attention [workspace]`, the dashboard `Needs Attention` filter, or `/
 
 Use `agent prune` only for log/dashboard cleanup. It is dry-run by default; require `--confirm` before it deletes `.log`/`.done` files and DB rows. Never prune running runs.
 
-For direct dashboard access, use `GET /api/runs/<log-filename>/result` for the compact result contract or `GET /api/runs/<log-filename>` for full metadata. The dashboard history has an Outcome filter for `done`, `partial`, `blocked`, and `unknown` task results.
+For direct dashboard API access, include `Authorization: Bearer <token>` (using the per-start token printed at startup or stored in `data/dashboard.token`) and use `GET /api/runs/<log-filename>/result` for the compact result contract or `GET /api/runs/<log-filename>` for full metadata. The dashboard history has an Outcome filter for `done`, `partial`, `blocked`, and `unknown` task results.
 
 Dashboard note: Live Terminal is optimized for large logs. It initially shows the latest log tail and keeps a bounded rendered window while continuing to stream new output; use `Load Older`, full-log search, the log download, or `/api/logs/<log-filename>` when more history or the exact full raw log is required. Rebuild the derived SQLite cache with `npm --prefix dashboard run rebuild` if it gets stale.
 
@@ -305,12 +306,15 @@ OPENCODE_MODEL_CHAIN='zai-coding-plan/glm-5.3,openai/gpt-5.4-mini,opencode-go/qw
 
 If an agent is runaway, stuck, or orphaned:
 ```sh
-# Kill through the dashboard UI or POST these local API endpoints:
-http://localhost:4242/api/runs/<log-filename>/kill
-http://localhost:4242/api/dangling/kill-all
+# Kill through the authenticated dashboard UI or POST these local API endpoints
+# with Authorization: Bearer <per-start-token> (from startup output or data/dashboard.token):
+curl -X POST -H "Authorization: Bearer $DASHBOARD_TOKEN" \
+  http://127.0.0.1:4242/api/runs/<log-filename>/kill
+curl -X POST -H "Authorization: Bearer $DASHBOARD_TOKEN" \
+  http://127.0.0.1:4242/api/dangling/kill-all
 ```
 
-The dashboard's **Dangling** chip shows processes whose cmdline matches an agent wrapper but are not tracked as active runs. Detection correctly excludes child/grandchild processes spawned by active agents and wrapper parent processes, so only genuinely orphaned processes appear. Use `kill-all` only when you are confident the listed PIDs are not part of an active run.
+Before signaling any process, the dashboard verifies process ownership (wrapper identity or agent-relay cgroup, UID when non-root, and start time to prevent PID reuse) and refuses with `409 Conflict` if ownership cannot be confirmed. The dashboard's **Dangling** chip shows owned processes whose wrapper argv or agent-relay cgroup matches an agent runner that is not tracked as an active run. Detection excludes child/grandchild processes spawned by active agents and wrapper parent processes, so only genuinely orphaned processes appear. Use `kill-all` only when you are confident the listed PIDs are not part of an active run.
 
 ---
 

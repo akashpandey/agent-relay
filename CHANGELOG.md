@@ -4,6 +4,23 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [1.14.5] - 2026-12-29
+
+### Security
+
+- **Per-start authentication for the optional dashboard.** Every dashboard start now generates a fresh 256-bit random token (printed at startup as `#token=<token>` and written with `0600` permissions to `data/dashboard.token`, or configured via `AGENT_RELAY_DASHBOARD_TOKEN`). All private reads, SSE streams, and actions require `Authorization: Bearer <token>` or a port-scoped `HttpOnly; SameSite=Strict` session cookie from `POST /api/auth/login`. `POST /api/auth/logout` revokes the session and closes active SSE streams immediately. `/api/health` provides an unauthenticated liveness check without leaking private data.
+- **Host/Origin validation and no wildcard CORS.** Removed `Access-Control-Allow-Origin: *` and CORS preflight grants. The dashboard validates `Host` (loopback plus configured `HOST` / `AGENT_RELAY_DASHBOARD_ALLOWED_HOSTS`) and `Origin` (scheme, host, and port, plus `AGENT_RELAY_DASHBOARD_ALLOWED_ORIGINS`), blocks `Sec-Fetch-Site: cross-site`, requires matching `Origin` on cookie-authenticated mutations, and returns `400` on malformed request targets.
+- **Process ownership verification before signaling.** Replaced shell `pkill`/`exec` in the dashboard with `/proc`-based ownership verification (wrapper argv / agent-relay cgroup, fail-closed owner UID, and process start time vs run start time to prevent PID reuse), re-verifying before every `SIGTERM`/`SIGKILL` and refusing unverified PIDs with `409 Conflict`.
+- **Hermes plugin & manual setup hardening.** Removed the unpinned alternate global installation from `plugins/hermes/README.md`, pinned the package version in `docs/HERMES.md`, and preserved `trust: untrusted` in the manual MCP setup instructions.
+
+### Fixed
+
+- `relay [workspace] <provider>` now accepts `--model <model>` / `--model=<model>` and forwards it to the provider's model environment variable instead of passing `--model` into the task prompt.
+
+### Changed
+
+- Updated `skills/agent-relay/SKILL.md` (and synced plugin copies), `docs/GETTING_STARTED.md`, `docs/HERMES.md`, and `SECURITY.md` for authenticated dashboard usage, `/api/health` checks, process ownership verification, and `relay <provider> --model`.
+
 ## [1.14.4] - 2026-12-23
 
 ### Fixed

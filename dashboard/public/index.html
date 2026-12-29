@@ -631,8 +631,30 @@
         <button class="btn btn-danger" id="btn-modal-kill-all">Kill All Dangling</button>
       </div>
     </div>
+
+    <!-- Dashboard Auth Overlay -->
+    <div class="modal-overlay" id="auth-modal-overlay" style="z-index: 2000;"></div>
+    <div class="modal-card" id="auth-modal" style="z-index: 2001; max-width: 440px;">
+      <div class="modal-header">
+        <div class="modal-title-row">
+          <h3>Dashboard Authentication</h3>
+        </div>
+      </div>
+      <form id="auth-login-form">
+        <div class="modal-body">
+          <p class="modal-desc">Enter the per-start dashboard token printed when the server started (or stored in <code>data/dashboard.token</code>).</p>
+          <div style="margin-top: 0.75rem;">
+            <input type="password" id="auth-token-input" class="search-input" style="width: 100%;" placeholder="Paste dashboard token..." autocomplete="off" required>
+          </div>
+          <div id="auth-error-msg" style="color: var(--danger); font-size: 0.85rem; margin-top: 0.5rem; display: none;"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="submit" class="btn btn-primary" id="btn-auth-submit">Unlock Dashboard</button>
+        </div>
+      </form>
+    </div>
   </div>
 
-  <script src="/app.js?v=2.1.0"></script>
+  <script src="/app.js?v=2.2.0"></script>
 </body>
 </html>

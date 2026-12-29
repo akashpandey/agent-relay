@@ -1578,7 +1578,11 @@ function openDanglingModal() {
         <button class="btn btn-sm btn-danger btn-kill-single">Kill</button>
       `;
       item.querySelector('.btn-kill-single').addEventListener('click', async () => {
-        await fetch(`/api/dangling/${proc.pid}/kill`, { method: 'POST' });
+        await fetch(`/api/dangling/${proc.pid}/kill`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ started: proc.started }),
+        });
         fetchStats();
         openDanglingModal();
       });
@@ -2374,14 +2378,129 @@ function scheduleModalMetadataRefresh() {
   }, 500);
 }
 
-// --- App Initialization ---
-document.addEventListener('DOMContentLoaded', () => {
-  initEventListeners();
+// --- Dashboard Authentication Bootstrap ---
+let dashboardBootstrapped = false;
+
+function showAuthModal(errorMessage = '') {
+  const overlay = document.getElementById('auth-modal-overlay');
+  const modal = document.getElementById('auth-modal');
+  const errEl = document.getElementById('auth-error-msg');
+  const input = document.getElementById('auth-token-input');
+  if (errEl) {
+    errEl.textContent = errorMessage;
+    errEl.style.display = errorMessage ? 'block' : 'none';
+  }
+  if (overlay) overlay.classList.add('open');
+  if (modal) modal.classList.add('open');
+  if (input) setTimeout(() => input.focus(), 50);
+}
+
+function hideAuthModal() {
+  const overlay = document.getElementById('auth-modal-overlay');
+  const modal = document.getElementById('auth-modal');
+  const errEl = document.getElementById('auth-error-msg');
+  if (errEl) {
+    errEl.textContent = '';
+    errEl.style.display = 'none';
+  }
+  if (overlay) overlay.classList.remove('open');
+  if (modal) modal.classList.remove('open');
+}
+
+function extractHashToken() {
+  const hash = (window.location.hash || '').replace(/^#/, '');
+  if (!hash) return null;
+  const params = new URLSearchParams(hash);
+  const token = params.get('token');
+  if (!token) return null;
+  params.delete('token');
+  const remaining = params.toString();
+  const nextUrl = `${window.location.pathname}${window.location.search}${remaining ? `#${remaining}` : ''}`;
+  try {
+    window.history.replaceState(null, '', nextUrl);
+  } catch {}
+  return token.trim();
+}
+
+async function loginWithDashboardToken(token) {
+  const res = await fetch('/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token }),
+  });
+  return res.ok;
+}
+
+function startAuthenticatedDashboard() {
+  if (dashboardBootstrapped) {
+    fetchStats();
+    fetchAnalytics();
+    fetchWorkspaces();
+    fetchRuns();
+    return;
+  }
+  dashboardBootstrapped = true;
+  hideAuthModal();
   initSSE();
   fetchStats();
   fetchAnalytics();
   fetchWorkspaces();
   fetchRuns();
+}
+
+async function initAuthAndBootstrap() {
+  const form = document.getElementById('auth-login-form');
+  const input = document.getElementById('auth-token-input');
+  if (form) {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const token = (input?.value || '').trim();
+      if (!token) return;
+      try {
+        const ok = await loginWithDashboardToken(token);
+        if (ok) {
+          if (input) input.value = '';
+          startAuthenticatedDashboard();
+        } else {
+          showAuthModal('Invalid dashboard token. Check the server startup output or data/dashboard.token.');
+        }
+      } catch {
+        showAuthModal('Failed to reach dashboard authentication endpoint.');
+      }
+    });
+  }
+
+  const hashToken = extractHashToken();
+  if (hashToken) {
+    try {
+      const ok = await loginWithDashboardToken(hashToken);
+      if (ok) {
+        startAuthenticatedDashboard();
+        return;
+      }
+      showAuthModal('The token in the URL was invalid or expired. Enter the current per-start token.');
+      return;
+    } catch {
+      showAuthModal('Could not authenticate with the dashboard server.');
+      return;
+    }
+  }
+
+  try {
+    const res = await fetch('/api/auth/status');
+    const data = await res.json();
+    if (res.ok && data.authenticated) {
+      startAuthenticatedDashboard();
+      return;
+    }
+  } catch {}
+  showAuthModal();
+}
+
+// --- App Initialization ---
+document.addEventListener('DOMContentLoaded', () => {
+  initEventListeners();
+  initAuthAndBootstrap();
 
   // Tick duration timers every second
   setInterval(() => {

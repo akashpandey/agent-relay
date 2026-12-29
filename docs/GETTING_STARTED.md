@@ -137,20 +137,31 @@ mkdir -p data logs
 The sample publishes `"127.0.0.1:4242:4242"` for local access. If you copied an
 older sample, update the mapping in `docker-compose.yml`. To opt in to access
 from another interface, replace the host IP in that mapping with the interface
-IP (for example, your Tailscale IP). Keep `HOST=0.0.0.0` inside the container so
-port forwarding works. Uncomment only provider mounts you use, for example
+IP (for example, your Tailscale IP) and add the browser-facing hostname or IP to
+`AGENT_RELAY_DASHBOARD_ALLOWED_HOSTS` in the service environment so `Host`
+validation allows it. Keep `HOST=0.0.0.0` inside the container so port
+forwarding works. Uncomment only provider mounts you use, for example
 `- ${HOME}/.codex:/codex_data:ro`. Confirm source directories exist. Mounts enable
 session history and available token/cost details; basic relay logs work without
-them. The dashboard has no login; keep sensitive logs and sessions local.
+them.
+
+Every dashboard start generates a fresh random per-start authentication token
+for private reads and actions (printed in `docker compose logs agent-dashboard`
+or foreground startup output as `http://127.0.0.1:4242/#token=<token>`, and
+written with `0600` permissions to `data/dashboard.token`). You can also set
+`AGENT_RELAY_DASHBOARD_TOKEN` explicitly. Open the printed URL or paste the
+token in the browser prompt; direct API calls pass
+`Authorization: Bearer <token>`. Keep sensitive logs and sessions local.
 
 ```bash
 docker compose up -d --build
-docker compose ps
+docker compose logs agent-dashboard | grep token
 relay dashboard
 ```
 
-Open **http://localhost:4242**. `relay dashboard` checks HTTP availability; it
-does not launch the server.
+Open the authenticated URL printed on startup (or **http://127.0.0.1:4242** and
+paste the token from `data/dashboard.token`). `relay dashboard` checks
+`/api/health` for HTTP availability; it does not launch the server.
 
 **Foreground Node dashboard** (no Docker, stops when you close the terminal):
 

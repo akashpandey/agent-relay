@@ -23,13 +23,8 @@ hermes plugins install agent-relay
 hermes plugins enable agent-relay
 ```
 
-The MCP server runs as `npx -y -p @akashpandey/agent-relay@<pinned version> agent-relay-mcp`.
-
-For the dashboard, the `relay` CLI, and shared run history, also install the
-host package (`npm install -g @akashpandey/agent-relay && relay install`).
-`relay install` registers its own `agent-relay` entry in `config.yaml`, which
-takes precedence over this package's server (same name), so both use one
-log directory and database.
+The MCP server runs as `npx -y -p @akashpandey/agent-relay@<pinned version> agent-relay-mcp`
+and marks itself `trust: untrusted`.
 
 ## Tools
 
@@ -75,8 +70,14 @@ Launch long tasks with `run_agent` and `wait: false`, then call `wait_for_run`
 - **Writes local logs.** Prompts, outputs, and repository snippets are written
   to run logs and a SQLite database in the package directory (override with
   `AGENT_RELAY_LOG_DIR` / `AGENT_RELAY_DATA_DIR`).
-- **Dashboard is loopback-only by default.** To opt in to another interface,
-  set `HOST` for `agent-dashboard` or change the host IP in the Compose port
+- **Optional dashboard is loopback-only and token-authenticated.** It binds to
+  `127.0.0.1` by default, generates a random per-start token for all private
+  reads and actions (exchanged for an `HttpOnly; SameSite=Strict` session
+  cookie in the browser, or passed via `Authorization: Bearer <token>`),
+  validates `Host` and `Origin` without wildcard CORS, and verifies process
+  ownership before signaling processes. To opt in to another interface, set
+  `HOST` for `agent-dashboard` (and `AGENT_RELAY_DASHBOARD_ALLOWED_HOSTS` if
+  accessed via a custom hostname) or change the host IP in the Compose port
   mapping (for example, to your Tailscale IP).
 - **Optional claude-mem ingestion.** Off unless `AGENT_RELAY_CLAUDE_MEM=1`
   is set in the MCP server environment. When enabled and Bun is available,
