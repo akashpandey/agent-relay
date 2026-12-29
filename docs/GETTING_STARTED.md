@@ -139,8 +139,11 @@ older sample, update the mapping in `docker-compose.yml`. To opt in to access
 from another interface, replace the host IP in that mapping with the interface
 IP (for example, your Tailscale IP) and add the browser-facing hostname or IP to
 `AGENT_RELAY_DASHBOARD_ALLOWED_HOSTS` in the service environment so `Host`
-validation allows it. Keep `HOST=0.0.0.0` inside the container so port
-forwarding works. Uncomment only provider mounts you use, for example
+validation allows it. If you place the dashboard behind an HTTPS reverse proxy,
+also set `AGENT_RELAY_DASHBOARD_ALLOWED_ORIGINS` (for example,
+`https://dashboard.example.com`) so browser login and POST actions pass `Origin`
+validation. Keep `HOST=0.0.0.0` inside the container so port forwarding works.
+Uncomment only provider mounts you use, for example
 `- ${HOME}/.codex:/codex_data:ro`. Confirm source directories exist. Mounts enable
 session history and available token/cost details; basic relay logs work without
 them.
@@ -148,10 +151,13 @@ them.
 Every dashboard start generates a fresh random per-start authentication token
 for private reads and actions (printed in `docker compose logs agent-dashboard`
 or foreground startup output as `http://127.0.0.1:4242/#token=<token>`, and
-written with `0600` permissions to `data/dashboard.token`). You can also set
-`AGENT_RELAY_DASHBOARD_TOKEN` explicitly. Open the printed URL or paste the
-token in the browser prompt; direct API calls pass
-`Authorization: Bearer <token>`. Keep sensitive logs and sessions local.
+written with `0600` permissions to `data/dashboard.token`). If you prefer a
+fixed private token across container restarts, generate a 64-hex-char secret
+(`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`)
+and set `AGENT_RELAY_DASHBOARD_TOKEN` in your local `docker-compose.yml` (set
+`chmod 600 docker-compose.yml`). Open the printed URL or paste the token in the
+browser prompt; direct API calls pass `Authorization: Bearer <token>`. Keep
+sensitive logs and sessions local.
 
 ```bash
 docker compose up -d --build

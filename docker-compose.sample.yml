@@ -38,6 +38,13 @@ services:
       - AGENT_RELAY_DATA_DIR=/app/data
       - AGENT_RELAY_CODE_ROOT=${AGENT_RELAY_CODE_ROOT:-/home/node/Code}
       - NODE_OPTIONS=--no-warnings=ExperimentalWarning
+      # Optional: pin a private dashboard token instead of generating a new random per-start token.
+      # Generate one with: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+      # - AGENT_RELAY_DASHBOARD_TOKEN=replace-with-64-hex-char-secret
+      # Optional: allow additional browser Host headers (e.g. Tailscale IP or reverse-proxy domain).
+      # - AGENT_RELAY_DASHBOARD_ALLOWED_HOSTS=100.64.0.1,dashboard.example.com
+      # Optional: allow HTTPS reverse-proxy Origin headers for browser login and POST actions.
+      # - AGENT_RELAY_DASHBOARD_ALLOWED_ORIGINS=https://dashboard.example.com
     volumes:
       # ── agent-relay data & logs ──────────────────────────────────────
       # These paths are relative to docker-compose.yml and usually work as-is.
