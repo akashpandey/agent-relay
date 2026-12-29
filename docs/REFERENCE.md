@@ -188,7 +188,7 @@ relay install
 2. **`relay install`** does the rest:
    - **Wires the Skills**: Symlinks the shared `agent-relay` skill into all detected harnesses (`~/.claude/skills`, `~/.codex/skills`, `~/.gemini/skills`, etc.).
    - **Registers MCP Tools**: Configures the `agent-relay` MCP server with Claude Code, Codex, Antigravity, OpenCode, and Hermes Agent (via `hermes mcp add`; Hermes drives delegation but is not a delegation target).
-     For Antigravity it writes `~/.gemini/config/mcp_config.json`, the only MCP config current `agy` reads (check with `agy mcp list`). Re-running keeps any `env` you added to that entry, such as `AGENT_RELAY_ALLOW_UNSANDBOXED_CODEX`.
+     For Antigravity it writes `~/.gemini/config/mcp_config.json`, the only MCP config current `agy` reads (check with `agy mcp list`). Re-running keeps the `env` and `disabled` settings on that entry (for example `AGENT_RELAY_ALLOW_UNSANDBOXED_CODEX`), carrying them over from an older `~/.gemini/antigravity-cli/mcp_config.json` entry on upgrade.
    - **Optional Hook**: Offers to add a one-line Claude Code SessionStart reminder.
    - **Starts the Dashboard**: Launches the local web monitor at `http://127.0.0.1:4242` (Docker if available, or plain background process). To opt in to another interface, set `HOST` for `agent-dashboard` or change the host IP in the Compose port mapping (for example, to your Tailscale IP).
 

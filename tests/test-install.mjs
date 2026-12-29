@@ -309,7 +309,7 @@ test('relay install registers Antigravity where agy reads MCP servers and keeps 
     const cfgPath = path.join(cfgDir, 'mcp_config.json');
     fs.writeFileSync(cfgPath, JSON.stringify({ mcpServers: {
       keepme: { command: '/bin/keep' },
-      'agent-relay': { command: '/old/agent-relay-mcp', env: { AGENT_RELAY_ALLOW_UNSANDBOXED_CODEX: '1' } },
+      'agent-relay': { command: '/old/agent-relay-mcp', args: ['--stale'], url: 'https://example.invalid/mcp', headers: { Authorization: 'x' }, env: { AGENT_RELAY_ALLOW_UNSANDBOXED_CODEX: '1' } },
     } }));
     const result = runInstall(fixture.env);
     assert.equal(result.status, 0, result.stderr);
@@ -317,8 +317,66 @@ test('relay install registers Antigravity where agy reads MCP servers and keeps 
     const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
     assert.equal(cfg.mcpServers['agent-relay'].command, path.join(fixture.home, '.local', 'bin', 'agent-relay-mcp'));
     assert.deepEqual(cfg.mcpServers['agent-relay'].env, { AGENT_RELAY_ALLOW_UNSANDBOXED_CODEX: '1' }, 'reinstall must not drop the owner opt-in');
+    assert.deepEqual(Object.keys(cfg.mcpServers['agent-relay']).sort(), ['command', 'env'], 'transport fields are rebuilt, not copied');
     assert.equal(cfg.mcpServers.keepme.command, '/bin/keep');
     assert.equal(fs.existsSync(path.join(fixture.home, '.gemini', 'antigravity-cli', 'mcp_config.json')), false, 'no new entry in the file agy ignores');
+  } finally {
+    fs.rmSync(fixture.dir, { recursive: true, force: true });
+  }
+});
+
+test('relay install carries Antigravity env and disabled over from the legacy file', () => {
+  const fixture = testEnv(['agy']);
+  try {
+    const legacyDir = path.join(fixture.home, '.gemini', 'antigravity-cli');
+    fs.mkdirSync(legacyDir, { recursive: true });
+    fs.writeFileSync(path.join(legacyDir, 'mcp_config.json'), JSON.stringify({ mcpServers: {
+      'agent-relay': { command: '/old/agent-relay-mcp', env: { AGENT_RELAY_ALLOW_UNSANDBOXED_CODEX: '1' }, disabled: true },
+    } }));
+    const result = runInstall(fixture.env);
+    assert.equal(result.status, 0, result.stderr);
+    const cfg = JSON.parse(fs.readFileSync(path.join(fixture.home, '.gemini', 'config', 'mcp_config.json'), 'utf8'));
+    assert.deepEqual(cfg.mcpServers['agent-relay'], {
+      command: path.join(fixture.home, '.local', 'bin', 'agent-relay-mcp'),
+      env: { AGENT_RELAY_ALLOW_UNSANDBOXED_CODEX: '1' },
+      disabled: true,
+    });
+  } finally {
+    fs.rmSync(fixture.dir, { recursive: true, force: true });
+  }
+});
+
+test('relay install refuses an Antigravity config whose server map is not an object', () => {
+  const fixture = testEnv(['agy']);
+  try {
+    const cfgDir = path.join(fixture.home, '.gemini', 'config');
+    fs.mkdirSync(cfgDir, { recursive: true });
+    const cfgPath = path.join(cfgDir, 'mcp_config.json');
+    const original = JSON.stringify({ mcpServers: [{ command: '/bin/keep' }] });
+    fs.writeFileSync(cfgPath, original);
+    const result = runInstall(fixture.env);
+    assert.match(result.stdout + result.stderr, /mcpServers is not a JSON object; not overwriting/);
+    assert.equal(fs.readFileSync(cfgPath, 'utf8'), original);
+  } finally {
+    fs.rmSync(fixture.dir, { recursive: true, force: true });
+  }
+});
+
+test('relay uninstall reports both Antigravity files and survives a malformed one', () => {
+  const fixture = testEnv(['agy']);
+  const env = { ...fixture.env, AGENT_RELAY_SKIP_STOP_DASHBOARD: '1' };
+  try {
+    const cfgDir = path.join(fixture.home, '.gemini', 'config');
+    const legacyDir = path.join(fixture.home, '.gemini', 'antigravity-cli');
+    fs.mkdirSync(cfgDir, { recursive: true });
+    fs.mkdirSync(legacyDir, { recursive: true });
+    fs.writeFileSync(path.join(cfgDir, 'mcp_config.json'), JSON.stringify({ mcpServers: { 'agent-relay': { command: '/x' } } }));
+    fs.writeFileSync(path.join(legacyDir, 'mcp_config.json'), JSON.stringify({ mcpServers: 5 }));
+    const removed = spawnSync(process.execPath, [cli, 'uninstall', '--yes'], { env, encoding: 'utf8' });
+    assert.equal(removed.status, 0, removed.stderr);
+    assert.match(removed.stdout, /MCP \(agy\): removed; .*antigravity-cli\/mcp_config\.json skipped \(mcpServers is not a JSON object\)/);
+    const cfg = JSON.parse(fs.readFileSync(path.join(cfgDir, 'mcp_config.json'), 'utf8'));
+    assert.equal('agent-relay' in cfg.mcpServers, false);
   } finally {
     fs.rmSync(fixture.dir, { recursive: true, force: true });
   }

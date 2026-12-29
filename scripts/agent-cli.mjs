@@ -194,15 +194,25 @@ async function installMcp(onlyProviders = null) {
         catch (err) {
           throw new Error(`unreadable ${displayPath(agyConfigPath)} (${err.message}); not overwriting`);
         }
-        if (typeof agyConfig !== 'object' || agyConfig === null) throw new Error(`${displayPath(agyConfigPath)} is not a JSON object; not overwriting`);
+        if (!isPlainObject(agyConfig)) throw new Error(`${displayPath(agyConfigPath)} is not a JSON object; not overwriting`);
       }
-      agyConfig.mcpServers = agyConfig.mcpServers || {};
-      // Keep the owner's settings on the existing entry (env such as the Codex
-      // opt-in, disabled); only the command is ours to update.
-      const existingAgy = agyConfig.mcpServers['agent-relay'];
-      agyConfig.mcpServers['agent-relay'] = existingAgy && typeof existingAgy === 'object'
-        ? { ...existingAgy, command: targetBin }
-        : { command: targetBin };
+      agyConfig.mcpServers = agyConfig.mcpServers ?? {};
+      if (!isPlainObject(agyConfig.mcpServers)) {
+        throw new Error(`${displayPath(agyConfigPath)}: mcpServers is not a JSON object; not overwriting`);
+      }
+      // Keep only the owner's settings (env such as the Codex opt-in, disabled)
+      // and rebuild the transport, so a stale url/headers/args never survives.
+      // On first registration here, carry them over from the legacy file.
+      const ownerSettings = (entry) => {
+        if (!isPlainObject(entry)) return {};
+        const kept = {};
+        if (isPlainObject(entry.env)) kept.env = entry.env;
+        if (typeof entry.disabled === 'boolean') kept.disabled = entry.disabled;
+        return kept;
+      };
+      let previousAgy = agyConfig.mcpServers['agent-relay'];
+      if (previousAgy === undefined) previousAgy = readJsonMcpEntry(path.join(home, '.gemini', 'antigravity-cli', 'mcp_config.json'), 'mcpServers', 'agent-relay');
+      agyConfig.mcpServers['agent-relay'] = { command: targetBin, ...ownerSettings(previousAgy) };
       fs.mkdirSync(agyCliDir, { recursive: true });
       fs.writeFileSync(agyConfigPath, JSON.stringify(agyConfig, null, 2) + '\n');
       console.log(`✓ Configured Antigravity CLI (${displayPath(agyConfigPath)})`);
@@ -488,13 +498,31 @@ async function installRelay(argv) {
   console.log(`  Routing config: ${displayPath(GLOBAL_CONFIG_PATH)} (optional — auto-picks a provider/model when you don't name one)`);
 }
 
-// Report one status for a provider whose entry may live in several files.
-function mergeRemovalResults(results) {
-  const skipped = results.find(result => result.startsWith('skipped'));
-  for (const wanted of ['removed', 'would remove']) {
-    if (results.includes(wanted)) return skipped ? `${wanted}; another file ${skipped}` : wanted;
+function isPlainObject(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+// Best-effort read of one MCP entry; undefined when absent or unreadable.
+function readJsonMcpEntry(filePath, rootKey, serverKey) {
+  try {
+    const data = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    return isPlainObject(data?.[rootKey]) ? data[rootKey][serverKey] : undefined;
+  } catch {
+    return undefined;
   }
-  if (skipped) return skipped;
+}
+
+// Report one status for a provider whose entry may live in several files:
+// entries are { file, result }; a skipped file is named so it can be fixed.
+function mergeRemovalResults(entries) {
+  const results = entries.map(entry => entry.result);
+  const skipped = entries
+    .filter(entry => entry.result.startsWith('skipped'))
+    .map(entry => `${displayPath(entry.file)} ${entry.result}`);
+  for (const wanted of ['removed', 'would remove']) {
+    if (results.includes(wanted)) return skipped.length ? `${wanted}; ${skipped.join('; ')}` : wanted;
+  }
+  if (skipped.length) return skipped.join('; ');
   return results.includes('not configured') ? 'not configured' : 'not found';
 }
 
@@ -506,7 +534,10 @@ function removeJsonMcpEntry(filePath, rootKey, serverKey, dryRun) {
   } catch (err) {
     return `skipped (unreadable JSON: ${err.message})`;
   }
-  if (!data?.[rootKey] || !(serverKey in data[rootKey])) return 'not configured';
+  if (!isPlainObject(data)) return 'skipped (not a JSON object)';
+  if (data[rootKey] === undefined || data[rootKey] === null) return 'not configured';
+  if (!isPlainObject(data[rootKey])) return `skipped (${rootKey} is not a JSON object)`;
+  if (!(serverKey in data[rootKey])) return 'not configured';
   if (!dryRun) {
     delete data[rootKey][serverKey];
     fs.writeFileSync(filePath, JSON.stringify(data, null, 2) + '\n');
@@ -643,10 +674,10 @@ async function uninstallRelay(argv) {
     claude: removeJsonMcpEntry(path.join(home, '.claude.json'), 'mcpServers', 'agent-relay', dryRun),
     opencode: removeJsonMcpEntry(path.join(home, '.config', 'opencode', 'opencode.json'), 'mcp', 'agent-relay', dryRun),
     agy: mergeRemovalResults([
-      removeJsonMcpEntry(path.join(home, '.gemini', 'config', 'mcp_config.json'), 'mcpServers', 'agent-relay', dryRun),
-      // Entry written by agent-relay before 1.14.6.
-      removeJsonMcpEntry(path.join(home, '.gemini', 'antigravity-cli', 'mcp_config.json'), 'mcpServers', 'agent-relay', dryRun),
-    ]),
+      path.join(home, '.gemini', 'config', 'mcp_config.json'),
+      // Entry written by agent-relay before this fix.
+      path.join(home, '.gemini', 'antigravity-cli', 'mcp_config.json'),
+    ].map(file => ({ file, result: removeJsonMcpEntry(file, 'mcpServers', 'agent-relay', dryRun) }))),
     codex: removeCodexTomlEntry(path.join(home, '.codex', 'config.toml'), dryRun),
     hermes: removeHermesMcpEntry(dryRun),
   };
