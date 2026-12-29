@@ -196,7 +196,7 @@ async function installMcp(onlyProviders = null) {
         }
         if (!isPlainObject(agyConfig)) throw new Error(`${displayPath(agyConfigPath)} is not a JSON object; not overwriting`);
       }
-      agyConfig.mcpServers = agyConfig.mcpServers ?? {};
+      if (!('mcpServers' in agyConfig)) agyConfig.mcpServers = {};
       if (!isPlainObject(agyConfig.mcpServers)) {
         throw new Error(`${displayPath(agyConfigPath)}: mcpServers is not a JSON object; not overwriting`);
       }
@@ -540,7 +540,11 @@ function removeJsonMcpEntry(filePath, rootKey, serverKey, dryRun) {
   if (!(serverKey in data[rootKey])) return 'not configured';
   if (!dryRun) {
     delete data[rootKey][serverKey];
-    fs.writeFileSync(filePath, JSON.stringify(data, null, 2) + '\n');
+    try {
+      fs.writeFileSync(filePath, JSON.stringify(data, null, 2) + '\n');
+    } catch (err) {
+      return `skipped (write failed: ${err.message})`;
+    }
   }
   return dryRun ? 'would remove' : 'removed';
 }
