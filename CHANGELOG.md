@@ -8,6 +8,9 @@ All notable changes to this project are documented in this file.
 
 - **Antigravity sessions now get the agent-relay MCP tools.** `relay install` registered the server in `~/.gemini/antigravity-cli/mcp_config.json`, which current Antigravity CLI ignores; it reads only `~/.gemini/config/mcp_config.json`. Sessions therefore had no `run_agent`, fell back to the `relay` CLI at the default Codex sandbox, and Codex reported `Command denied by sandbox` on hosts where that sandbox cannot start. The installer now writes the shared config. Re-installing keeps only the owner's settings on an existing entry (`env`, for example with `AGENT_RELAY_ALLOW_UNSANDBOXED_CODEX`, and `disabled`) and rebuilds the rest, so a stale `url`, `headers` or `args` never survives; on first registration there, those settings are carried over from the legacy entry. A config whose `mcpServers` is not an object is left untouched with an error. `relay uninstall` removes the entry from both the current and the legacy file and names any file it had to skip. Restart Antigravity after upgrading.
 
+- **Prompts keep `${...}` text.** Under systemd, the wrappers start the provider with `systemd-run`, which expands `${VAR}` (and standalone `$VAR` words) in the command line, so a prompt quoting code such as `${wanted}` reached the provider with that text deleted. The wrappers now pass `--expand-environment=no` (systemd 254+) or escape `$` as `$$` on older systemd. This affected every provider whenever systemd user sessions were available.
+- `relay uninstall` keeps going when one MCP config cannot be written, reporting that file as skipped, and treats a non-object server map as skipped instead of throwing. `relay install` also refuses an Antigravity config with `mcpServers: null`.
+
 ## [1.14.5] - 2026-12-29
 
 ### Security

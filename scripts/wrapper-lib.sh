@@ -146,6 +146,18 @@ run_agent_runtime() {
   if [ "$use_systemd" -eq 1 ]; then
     systemd_props="--property=KillMode=control-group"
     [ -n "$timeout_spec" ] && systemd_props="$systemd_props --property=RuntimeMaxSec=$timeout_spec"
+    # systemd expands ${VAR} and standalone $VAR words in a unit's command
+    # line, which silently rewrote prompts that quote code. Turn expansion off
+    # (systemd 254+), or escape every "$" as "$$" on older versions.
+    if systemd-run --help 2>/dev/null | grep -q -- '--expand-environment'; then
+      systemd_props="$systemd_props --expand-environment=no"
+    else
+      for _sd_arg in "$@"; do
+        shift
+        _sd_arg="$(printf '%s.' "$_sd_arg" | sed 's/\$/$$/g')"
+        set -- "$@" "${_sd_arg%.}"
+      done
+    fi
     # shellcheck disable=SC2086  # specs and paths contain no whitespace
     systemd-run --user --pipe --working-directory="$workspace" --setenv=PATH="$PATH" --wait --collect --quiet --unit="$unit" $systemd_props "$runner_bin" "$@" >>"$log_file" 2>&1 &
   elif [ -n "$timeout_bin" ]; then

@@ -229,6 +229,47 @@ assert_output_contains "a missing codex CLI fails the run with exit 127" "exit=1
 assert_output_contains "relay opencode --model sets OPENCODE_MODEL instead of leaking into prompt" \
   "model=openai/gpt-6.2-sol" "$REPO_DIR/relay" opencode --model openai/gpt-6.2-sol "Test model flag"
 
+# systemd-run expands ${VAR} (and standalone $VAR words) in the command line,
+# so a prompt quoting code such as `${wanted}` reached the provider as ``.
+# Fake systemd units that behave like systemd 255 and like an older systemd
+# without --expand-environment, and check the provider sees the prompt intact.
+systemd_expand_fixture() (
+  supports="$1"
+  bin="$TMP_DIR/sdbin-$supports"
+  mkdir -p "$bin" "$TMP_DIR/sd-logs-$supports"
+  printf '#!/bin/sh\nexit 0\n' > "$bin/systemctl"
+  cat > "$bin/systemd-run" <<'EOF'
+#!/usr/bin/env node
+import { spawnSync } from 'node:child_process';
+const args = process.argv.slice(2);
+if (args[0] === '--help') {
+  if (process.env.FAKE_SD_EXPAND === '1') console.log('     --expand-environment=BOOL    Control expansion of environment variables');
+  process.exit(0);
+}
+let expand = true; const rest = [];
+for (const a of args) {
+  if (a === '--expand-environment=no') expand = false;
+  else if (rest.length || !a.startsWith('-')) rest.push(a);
+}
+const out = expand ? rest.map(a => a.replace(/\$\$|\$\{[A-Za-z_][A-Za-z0-9_]*\}/g, m => m === '$$' ? '$' : (process.env[m.slice(2, -1)] || ''))) : rest;
+const r = spawnSync(out[0], out.slice(1), { stdio: 'inherit' });
+process.exit(r.status ?? 1);
+EOF
+  cat > "$bin/codex" <<'EOF'
+#!/usr/bin/env bash
+for a in "$@"; do case "$a" in *'Quote <<'*) printf 'SEEN:%s\n' "$(printf '%s\n' "$a" | grep 'Quote <<')" ;; esac; done
+echo '{"type":"result","result":"{\"outcome\":\"done\",\"summary\":\"ok\",\"changedFiles\":[],\"verification\":[],\"blockers\":[],\"incomplete\":[],\"nextSteps\":[]}"}'
+EOF
+  chmod +x "$bin/systemctl" "$bin/systemd-run" "$bin/codex"
+  cd "$TMP_DIR/cleanup" 2>/dev/null || cd "$TMP_DIR"
+  FAKE_SD_EXPAND="$supports" PATH="$bin:$PATH" AGENT_RELAY_CODEX_BIN="$bin/codex" AGENT_RELAY_LOG_DIR="$TMP_DIR/sd-logs-$supports" \
+    "$REPO_DIR/codex-agent" 'Quote <<A ${wanted} B `${x}` C $HOME D $$E>>' 2>&1
+)
+assert_output_contains "systemd-run keeps \${...} in prompts (systemd with --expand-environment)" \
+  'SEEN:Quote <<A \${wanted} B `\${x}` C \$HOME D \$\$E>>' systemd_expand_fixture 1
+assert_output_contains "systemd-run keeps \${...} in prompts (older systemd, escaped)" \
+  'SEEN:Quote <<A \${wanted} B `\${x}` C \$HOME D \$\$E>>' systemd_expand_fixture 0
+
 # Test log file creation
 assert_success "all runs persist result payloads" node --input-type=module -e '
   import fs from "node:fs";
