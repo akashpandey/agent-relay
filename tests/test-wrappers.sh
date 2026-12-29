@@ -257,18 +257,33 @@ process.exit(r.status ?? 1);
 EOF
   cat > "$bin/codex" <<'EOF'
 #!/usr/bin/env bash
-for a in "$@"; do case "$a" in *'Quote <<'*) printf 'SEEN:%s\n' "$(printf '%s\n' "$a" | grep 'Quote <<')" ;; esac; done
+for a in "$@"; do case "$a" in *'Quote <<'*)
+  printf 'SEEN:%s\n' "$(printf '%s\n' "$a" | grep 'Quote <<')"
+  printf '%s\n' "$a" | grep -q '^-dash line \${y}$' && echo 'SEEN-DASH'
+  printf '%s\n' "$a" | grep -q '^Tail \$\$ \${z}$' && echo 'SEEN-TAIL'
+  ;;
+esac; done
 echo '{"type":"result","result":"{\"outcome\":\"done\",\"summary\":\"ok\",\"changedFiles\":[],\"verification\":[],\"blockers\":[],\"incomplete\":[],\"nextSteps\":[]}"}'
 EOF
   chmod +x "$bin/systemctl" "$bin/systemd-run" "$bin/codex"
   cd "$TMP_DIR/cleanup" 2>/dev/null || cd "$TMP_DIR"
   FAKE_SD_EXPAND="$supports" PATH="$bin:$PATH" AGENT_RELAY_CODEX_BIN="$bin/codex" AGENT_RELAY_LOG_DIR="$TMP_DIR/sd-logs-$supports" \
-    "$REPO_DIR/codex-agent" 'Quote <<A ${wanted} B `${x}` C $HOME D $$E>>' 2>&1
+    "$REPO_DIR/codex-agent" 'Quote <<A ${wanted} B `${x}` C $HOME D $$E>>
+-dash line ${y}
+Tail $$ ${z}
+
+' 2>&1
 )
 assert_output_contains "systemd-run keeps \${...} in prompts (systemd with --expand-environment)" \
   'SEEN:Quote <<A \${wanted} B `\${x}` C \$HOME D \$\$E>>' systemd_expand_fixture 1
 assert_output_contains "systemd-run keeps \${...} in prompts (older systemd, escaped)" \
   'SEEN:Quote <<A \${wanted} B `\${x}` C \$HOME D \$\$E>>' systemd_expand_fixture 0
+for sd_mode in 1 0; do
+  # Trailing newlines are trimmed earlier, by agent_prompt's command substitution.
+  for sd_mark in SEEN-DASH SEEN-TAIL; do
+    assert_output_contains "systemd-run keeps multi-line prompts intact ($sd_mark, mode $sd_mode)" "$sd_mark" systemd_expand_fixture "$sd_mode"
+  done
+done
 
 # Test log file creation
 assert_success "all runs persist result payloads" node --input-type=module -e '

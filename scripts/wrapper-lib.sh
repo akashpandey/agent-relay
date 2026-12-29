@@ -154,7 +154,7 @@ run_agent_runtime() {
     else
       for _sd_arg in "$@"; do
         shift
-        _sd_arg="$(printf '%s.' "$_sd_arg" | sed 's/\$/$$/g')"
+        _sd_arg="$(printf '%s.\n' "$_sd_arg" | sed 's/\$/$$/g')"
         set -- "$@" "${_sd_arg%.}"
       done
     fi

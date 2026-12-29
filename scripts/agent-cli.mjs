@@ -214,7 +214,7 @@ async function installMcp(onlyProviders = null) {
       if (previousAgy === undefined) previousAgy = readJsonMcpEntry(path.join(home, '.gemini', 'antigravity-cli', 'mcp_config.json'), 'mcpServers', 'agent-relay');
       agyConfig.mcpServers['agent-relay'] = { command: targetBin, ...ownerSettings(previousAgy) };
       fs.mkdirSync(agyCliDir, { recursive: true });
-      fs.writeFileSync(agyConfigPath, JSON.stringify(agyConfig, null, 2) + '\n');
+      writeFileAtomic(agyConfigPath, JSON.stringify(agyConfig, null, 2) + '\n');
       console.log(`✓ Configured Antigravity CLI (${displayPath(agyConfigPath)})`);
       configuredCount++;
       results.set('agy', 'registered');
@@ -498,6 +498,29 @@ async function installRelay(argv) {
   console.log(`  Routing config: ${displayPath(GLOBAL_CONFIG_PATH)} (optional — auto-picks a provider/model when you don't name one)`);
 }
 
+// Replace a config file without ever leaving it truncated: write a sibling
+// temp file with the original mode, then rename over it. A read-only file is
+// refused rather than replaced, as an in-place write would be.
+function writeFileAtomic(filePath, content) {
+  let mode = 0o644;
+  try {
+    const stat = fs.statSync(filePath);
+    mode = stat.mode & 0o777;
+    fs.accessSync(filePath, fs.constants.W_OK);
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+  }
+  const tmp = `${filePath}.agent-relay-${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(tmp, content, { mode });
+    fs.chmodSync(tmp, mode);
+    fs.renameSync(tmp, filePath);
+  } catch (err) {
+    try { fs.rmSync(tmp, { force: true }); } catch {}
+    throw err;
+  }
+}
+
 function isPlainObject(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -535,13 +558,13 @@ function removeJsonMcpEntry(filePath, rootKey, serverKey, dryRun) {
     return `skipped (unreadable JSON: ${err.message})`;
   }
   if (!isPlainObject(data)) return 'skipped (not a JSON object)';
-  if (data[rootKey] === undefined || data[rootKey] === null) return 'not configured';
+  if (data[rootKey] === undefined) return 'not configured';
   if (!isPlainObject(data[rootKey])) return `skipped (${rootKey} is not a JSON object)`;
   if (!(serverKey in data[rootKey])) return 'not configured';
   if (!dryRun) {
     delete data[rootKey][serverKey];
     try {
-      fs.writeFileSync(filePath, JSON.stringify(data, null, 2) + '\n');
+      writeFileAtomic(filePath, JSON.stringify(data, null, 2) + '\n');
     } catch (err) {
       return `skipped (write failed: ${err.message})`;
     }

@@ -371,12 +371,15 @@ test('relay uninstall reports both Antigravity files and survives a malformed on
     fs.mkdirSync(cfgDir, { recursive: true });
     fs.mkdirSync(legacyDir, { recursive: true });
     fs.writeFileSync(path.join(cfgDir, 'mcp_config.json'), JSON.stringify({ mcpServers: { 'agent-relay': { command: '/x' } } }));
-    fs.writeFileSync(path.join(legacyDir, 'mcp_config.json'), JSON.stringify({ mcpServers: 5 }));
+    fs.writeFileSync(path.join(legacyDir, 'mcp_config.json'), JSON.stringify({ mcpServers: null }));
+    fs.chmodSync(path.join(cfgDir, 'mcp_config.json'), 0o600);
     const removed = spawnSync(process.execPath, [cli, 'uninstall', '--yes'], { env, encoding: 'utf8' });
     assert.equal(removed.status, 0, removed.stderr);
     assert.match(removed.stdout, /MCP \(agy\): removed; .*antigravity-cli\/mcp_config\.json skipped \(mcpServers is not a JSON object\)/);
     const cfg = JSON.parse(fs.readFileSync(path.join(cfgDir, 'mcp_config.json'), 'utf8'));
     assert.equal('agent-relay' in cfg.mcpServers, false);
+    assert.equal(fs.statSync(path.join(cfgDir, 'mcp_config.json')).mode & 0o777, 0o600, 'rewrite keeps the file mode');
+    assert.deepEqual(fs.readdirSync(cfgDir).filter(name => name.includes('.tmp')), []);
   } finally {
     fs.rmSync(fixture.dir, { recursive: true, force: true });
   }
