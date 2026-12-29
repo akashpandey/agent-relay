@@ -138,7 +138,7 @@ test('relay install configures all detected providers idempotently', () => {
 
     const claude = JSON.parse(fs.readFileSync(path.join(fixture.home, '.claude.json')));
     const opencode = JSON.parse(fs.readFileSync(path.join(fixture.home, '.config', 'opencode', 'opencode.json')));
-    const agy = JSON.parse(fs.readFileSync(path.join(fixture.home, '.gemini', 'antigravity-cli', 'mcp_config.json')));
+    const agy = JSON.parse(fs.readFileSync(path.join(fixture.home, '.gemini', 'config', 'mcp_config.json')));
     const codex = fs.readFileSync(path.join(fixture.home, '.codex', 'config.toml'), 'utf8');
     assert.equal(Object.keys(claude.mcpServers).filter(key => key === 'agent-relay').length, 1);
     assert.equal(Object.keys(opencode.mcp).filter(key => key === 'agent-relay').length, 1);
@@ -300,6 +300,30 @@ test('relay install detects opencode in ~/.opencode/bin even when not on PATH', 
   }
 });
 
+test('relay install registers Antigravity where agy reads MCP servers and keeps the owner env', () => {
+  const fixture = testEnv(['agy']);
+  try {
+    // Current Antigravity CLI reads only ~/.gemini/config/mcp_config.json.
+    const cfgDir = path.join(fixture.home, '.gemini', 'config');
+    fs.mkdirSync(cfgDir, { recursive: true });
+    const cfgPath = path.join(cfgDir, 'mcp_config.json');
+    fs.writeFileSync(cfgPath, JSON.stringify({ mcpServers: {
+      keepme: { command: '/bin/keep' },
+      'agent-relay': { command: '/old/agent-relay-mcp', env: { AGENT_RELAY_ALLOW_UNSANDBOXED_CODEX: '1' } },
+    } }));
+    const result = runInstall(fixture.env);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Configured Antigravity CLI \(~\/\.gemini\/config\/mcp_config\.json\)/);
+    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    assert.equal(cfg.mcpServers['agent-relay'].command, path.join(fixture.home, '.local', 'bin', 'agent-relay-mcp'));
+    assert.deepEqual(cfg.mcpServers['agent-relay'].env, { AGENT_RELAY_ALLOW_UNSANDBOXED_CODEX: '1' }, 'reinstall must not drop the owner opt-in');
+    assert.equal(cfg.mcpServers.keepme.command, '/bin/keep');
+    assert.equal(fs.existsSync(path.join(fixture.home, '.gemini', 'antigravity-cli', 'mcp_config.json')), false, 'no new entry in the file agy ignores');
+  } finally {
+    fs.rmSync(fixture.dir, { recursive: true, force: true });
+  }
+});
+
 test('relay uninstall removes symlinks, MCP entries, and hooks while preserving unrelated config', () => {
   const fixture = testEnv(['opencode', 'agy', 'claude', 'codex', 'hermes']);
   const env = { ...fixture.env, AGENT_RELAY_SKIP_STOP_DASHBOARD: '1' };
@@ -315,6 +339,10 @@ test('relay uninstall removes symlinks, MCP entries, and hooks while preserving 
     }));
     fs.writeFileSync(path.join(fixture.home, '.config', 'opencode', 'opencode.json'), JSON.stringify({ mcp: { keepme: { type: 'local' } } }));
     fs.writeFileSync(path.join(fixture.home, '.gemini', 'antigravity-cli', 'mcp_config.json'), JSON.stringify({ mcpServers: { keepme: { command: '/bin/keep' } } }));
+    // An entry left in the legacy file by an older agent-relay install must be removed too.
+    fs.writeFileSync(path.join(fixture.home, '.gemini', 'antigravity-cli', 'mcp_config.json'), JSON.stringify({ mcpServers: { keepme: { command: '/bin/keep' }, 'agent-relay': { command: '/old/agent-relay-mcp' } } }));
+    fs.mkdirSync(path.join(fixture.home, '.gemini', 'config'), { recursive: true });
+    fs.writeFileSync(path.join(fixture.home, '.gemini', 'config', 'mcp_config.json'), JSON.stringify({ mcpServers: { keepcurrent: { command: '/bin/keep' } } }));
     fs.writeFileSync(path.join(fixture.home, '.codex', 'config.toml'), '[mcp_servers.keepme]\ncommand = "/bin/keep"\n');
     // Also create a real skill dir that install-skill will back up and uninstall should restore
     const codexSkill = path.join(fixture.home, '.codex', 'skills', 'agent-relay');
@@ -357,6 +385,10 @@ test('relay uninstall removes symlinks, MCP entries, and hooks while preserving 
     const agyCfg = JSON.parse(fs.readFileSync(path.join(fixture.home, '.gemini', 'antigravity-cli', 'mcp_config.json'), 'utf8'));
     assert.equal('agent-relay' in agyCfg.mcpServers, false);
     assert.ok(agyCfg.mcpServers.keepme);
+    const agyCurrent = JSON.parse(fs.readFileSync(path.join(fixture.home, '.gemini', 'config', 'mcp_config.json'), 'utf8'));
+    assert.equal('agent-relay' in agyCurrent.mcpServers, false);
+    assert.ok(agyCurrent.mcpServers.keepcurrent);
+    assert.match(removed.stdout, /MCP \(agy\): removed/);
     const codexToml = fs.readFileSync(path.join(fixture.home, '.codex', 'config.toml'), 'utf8');
     assert.doesNotMatch(codexToml, /mcp_servers\.agent_relay/);
     assert.match(codexToml, /\[mcp_servers\.keepme\]/);

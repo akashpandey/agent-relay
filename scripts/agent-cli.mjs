@@ -181,9 +181,11 @@ async function installMcp(onlyProviders = null) {
     results.set('opencode', `failed: ${err.message}`);
   }
 
-  // 3. Antigravity CLI (~/.gemini/antigravity-cli/mcp_config.json)
+  // 3. Antigravity CLI (~/.gemini/config/mcp_config.json). Current agy reads MCP
+  // servers only from this shared config; ~/.gemini/antigravity-cli/mcp_config.json
+  // (used by older installs) is ignored, which left sessions without run_agent.
   if (enabled('agy')) try {
-    const agyCliDir = path.join(home, '.gemini', 'antigravity-cli');
+    const agyCliDir = path.join(home, '.gemini', 'config');
     const agyConfigPath = path.join(agyCliDir, 'mcp_config.json');
     if (onlyProviders || fs.existsSync(path.join(home, '.gemini'))) {
       let agyConfig = {};
@@ -195,7 +197,12 @@ async function installMcp(onlyProviders = null) {
         if (typeof agyConfig !== 'object' || agyConfig === null) throw new Error(`${displayPath(agyConfigPath)} is not a JSON object; not overwriting`);
       }
       agyConfig.mcpServers = agyConfig.mcpServers || {};
-      agyConfig.mcpServers['agent-relay'] = { command: targetBin };
+      // Keep the owner's settings on the existing entry (env such as the Codex
+      // opt-in, disabled); only the command is ours to update.
+      const existingAgy = agyConfig.mcpServers['agent-relay'];
+      agyConfig.mcpServers['agent-relay'] = existingAgy && typeof existingAgy === 'object'
+        ? { ...existingAgy, command: targetBin }
+        : { command: targetBin };
       fs.mkdirSync(agyCliDir, { recursive: true });
       fs.writeFileSync(agyConfigPath, JSON.stringify(agyConfig, null, 2) + '\n');
       console.log(`✓ Configured Antigravity CLI (${displayPath(agyConfigPath)})`);
@@ -481,6 +488,16 @@ async function installRelay(argv) {
   console.log(`  Routing config: ${displayPath(GLOBAL_CONFIG_PATH)} (optional — auto-picks a provider/model when you don't name one)`);
 }
 
+// Report one status for a provider whose entry may live in several files.
+function mergeRemovalResults(results) {
+  const skipped = results.find(result => result.startsWith('skipped'));
+  for (const wanted of ['removed', 'would remove']) {
+    if (results.includes(wanted)) return skipped ? `${wanted}; another file ${skipped}` : wanted;
+  }
+  if (skipped) return skipped;
+  return results.includes('not configured') ? 'not configured' : 'not found';
+}
+
 function removeJsonMcpEntry(filePath, rootKey, serverKey, dryRun) {
   if (!fs.existsSync(filePath)) return 'not found';
   let data;
@@ -625,7 +642,11 @@ async function uninstallRelay(argv) {
   const mcpResults = {
     claude: removeJsonMcpEntry(path.join(home, '.claude.json'), 'mcpServers', 'agent-relay', dryRun),
     opencode: removeJsonMcpEntry(path.join(home, '.config', 'opencode', 'opencode.json'), 'mcp', 'agent-relay', dryRun),
-    agy: removeJsonMcpEntry(path.join(home, '.gemini', 'antigravity-cli', 'mcp_config.json'), 'mcpServers', 'agent-relay', dryRun),
+    agy: mergeRemovalResults([
+      removeJsonMcpEntry(path.join(home, '.gemini', 'config', 'mcp_config.json'), 'mcpServers', 'agent-relay', dryRun),
+      // Entry written by agent-relay before 1.14.6.
+      removeJsonMcpEntry(path.join(home, '.gemini', 'antigravity-cli', 'mcp_config.json'), 'mcpServers', 'agent-relay', dryRun),
+    ]),
     codex: removeCodexTomlEntry(path.join(home, '.codex', 'config.toml'), dryRun),
     hermes: removeHermesMcpEntry(dryRun),
   };

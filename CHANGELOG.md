@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Antigravity sessions now get the agent-relay MCP tools.** `relay install` registered the server in `~/.gemini/antigravity-cli/mcp_config.json`, which current Antigravity CLI ignores; it reads only `~/.gemini/config/mcp_config.json`. Sessions therefore had no `run_agent`, fell back to the `relay` CLI at the default Codex sandbox, and Codex reported `Command denied by sandbox` on hosts where that sandbox cannot start. The installer now writes the shared config. Re-installing keeps the owner's settings on an existing entry (for example `env` with `AGENT_RELAY_ALLOW_UNSANDBOXED_CODEX`) and updates only `command`. `relay uninstall` removes the entry from both the current and the legacy file. Restart Antigravity after upgrading.
+
 ## [1.14.5] - 2026-12-29
 
 ### Security
