@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -498,25 +499,35 @@ async function installRelay(argv) {
   console.log(`  Routing config: ${displayPath(GLOBAL_CONFIG_PATH)} (optional — auto-picks a provider/model when you don't name one)`);
 }
 
-// Replace a config file without ever leaving it truncated: write a sibling
-// temp file with the original mode, then rename over it. A read-only file is
-// refused rather than replaced, as an in-place write would be.
+// Replace a config file without ever leaving it truncated: write an
+// exclusively created sibling temp file, then rename it over the target.
+// A symlinked config is followed so the linked file is updated, an existing
+// file keeps its mode, a new file gets the default umask-based mode, and a
+// read-only file is refused rather than replaced.
 function writeFileAtomic(filePath, content) {
-  let mode = 0o644;
+  let target = filePath;
+  let mode = null;
   try {
-    const stat = fs.statSync(filePath);
-    mode = stat.mode & 0o777;
-    fs.accessSync(filePath, fs.constants.W_OK);
+    target = fs.realpathSync(filePath);
+    mode = fs.statSync(target).mode & 0o777;
+    fs.accessSync(target, fs.constants.W_OK);
   } catch (err) {
     if (err.code !== 'ENOENT') throw err;
   }
-  const tmp = `${filePath}.agent-relay-${process.pid}.tmp`;
+  const tmp = `${target}.agent-relay-${process.pid}-${crypto.randomBytes(6).toString('hex')}.tmp`;
+  let created = false;
   try {
-    fs.writeFileSync(tmp, content, { mode });
-    fs.chmodSync(tmp, mode);
-    fs.renameSync(tmp, filePath);
+    const fd = fs.openSync(tmp, 'wx', mode ?? 0o666);
+    created = true;
+    try {
+      fs.writeFileSync(fd, content);
+      if (mode !== null) fs.fchmodSync(fd, mode);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(tmp, target);
   } catch (err) {
-    try { fs.rmSync(tmp, { force: true }); } catch {}
+    if (created) { try { fs.rmSync(tmp, { force: true }); } catch {} }
     throw err;
   }
 }

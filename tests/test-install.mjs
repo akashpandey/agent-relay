@@ -441,6 +441,43 @@ test('relay uninstall still cleans the legacy Antigravity file when the current 
   }
 });
 
+test('relay install updates a symlinked Antigravity config through the link', () => {
+  const fixture = testEnv(['agy']);
+  try {
+    const cfgDir = path.join(fixture.home, '.gemini', 'config');
+    const dotfiles = path.join(fixture.home, 'dotfiles');
+    fs.mkdirSync(cfgDir, { recursive: true });
+    fs.mkdirSync(dotfiles, { recursive: true });
+    const real = path.join(dotfiles, 'agy-mcp.json');
+    fs.writeFileSync(real, JSON.stringify({ mcpServers: { keepme: { command: '/bin/keep' } } }));
+    fs.chmodSync(real, 0o600);
+    fs.symlinkSync(real, path.join(cfgDir, 'mcp_config.json'));
+    const result = runInstall(fixture.env);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(fs.lstatSync(path.join(cfgDir, 'mcp_config.json')).isSymbolicLink(), true, 'the link is kept');
+    const cfg = JSON.parse(fs.readFileSync(real, 'utf8'));
+    assert.ok(cfg.mcpServers['agent-relay']);
+    assert.ok(cfg.mcpServers.keepme);
+    assert.equal(fs.statSync(real).mode & 0o777, 0o600);
+    assert.deepEqual(fs.readdirSync(dotfiles).filter(name => name.includes('.tmp')), []);
+  } finally {
+    fs.rmSync(fixture.dir, { recursive: true, force: true });
+  }
+});
+
+test('relay install creates a new Antigravity config with the umask mode', () => {
+  const fixture = testEnv(['agy']);
+  try {
+    fs.mkdirSync(path.join(fixture.home, '.gemini'), { recursive: true });
+    const result = spawnSync('/bin/sh', ['-c', `umask 077; exec "${process.execPath}" "${cli}" install --no-dashboard`], { env: fixture.env, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    const cfgPath = path.join(fixture.home, '.gemini', 'config', 'mcp_config.json');
+    assert.equal(fs.statSync(cfgPath).mode & 0o777, 0o600);
+  } finally {
+    fs.rmSync(fixture.dir, { recursive: true, force: true });
+  }
+});
+
 test('relay uninstall removes symlinks, MCP entries, and hooks while preserving unrelated config', () => {
   const fixture = testEnv(['opencode', 'agy', 'claude', 'codex', 'hermes']);
   const env = { ...fixture.env, AGENT_RELAY_SKIP_STOP_DASHBOARD: '1' };
