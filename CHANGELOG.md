@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-30
+
 ### Added
 
 - **Per-harness opt-out from launch confirmation.** Some harnesses (Antigravity CLI) advertise MCP elicitation but cannot show it, so every launch failed as not approved. `relay install --skip-launch-confirm=claude,codex,opencode,agy|none`, or the new step in the setup wizard, sets `AGENT_RELAY_SKIP_LAUNCH_CONFIRM=1` in the chosen harnesses' MCP entries. It is off by default, never set for Hermes, skips only the prompt (unrestricted Codex keeps its separate opt-in), and is not passed on to delegates.

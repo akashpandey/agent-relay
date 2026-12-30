@@ -50,6 +50,12 @@ Launch long tasks with `run_agent` and `wait: false`, then call `wait_for_run`
   (including any requested OpenCode model fallback), not individual child
   actions. This package also marks the MCP server `trust: untrusted`. Use
   trusted repositories; a worktree is not a sandbox.
+- **The owner can turn that confirmation off, outside this plugin.** Setting
+  `AGENT_RELAY_SKIP_LAUNCH_CONFIRM=1` in the MCP server's environment skips it
+  (off by default). This plugin does not set or pass through that variable, the
+  installer never sets it for Hermes, and no tool argument can enable it.
+  Unrestricted Codex still needs its own opt-in; with both set, it is not
+  prompted either.
 - **The confirmation is only as strong as the client.** A client set to
   approve everything automatically answers it without asking the user (for
   example Codex with `approval_policy = "never"`). Hermes asks the user.

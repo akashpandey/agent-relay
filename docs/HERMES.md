@@ -36,7 +36,7 @@ pinned `npx` command or a local checkout), preserve `trust: untrusted`:
 mcp_servers:
   agent-relay:
     command: npx
-    args: ["-y", "-p", "@akashpandey/agent-relay@1.14.5", "agent-relay-mcp"]
+    args: ["-y", "-p", "@akashpandey/agent-relay@1.15.0", "agent-relay-mcp"]
     trust: untrusted
 ```
 
