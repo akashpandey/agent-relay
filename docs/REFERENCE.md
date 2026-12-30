@@ -753,6 +753,35 @@ Behavior:
 Claude Code has no live model-list command; `claude-agent --models` prints
 the selectors documented by the installed CLI instead.
 
+## Launch confirmation
+
+The MCP server asks you before every Claude Code, Antigravity, and OpenCode
+launch, and every unrestricted Codex launch. Some harnesses cannot show that
+prompt (Antigravity CLI currently advertises support but does not), so those
+launches fail with `... was not approved. No provider process was launched.`
+
+Other clients answer it for you: headless `opencode run`, and Codex with
+`approval_policy = "never"`, accept immediately without asking anyone.
+
+You can turn the prompt off per harness. It is on by default:
+
+```bash
+relay install --skip-launch-confirm=agy          # list: claude,codex,opencode,agy
+relay install --skip-launch-confirm=none         # ask everywhere again
+```
+
+The listed harnesses get `AGENT_RELAY_SKIP_LAUNCH_CONFIRM=1` in the env of their
+agent-relay MCP entry and the others have it removed. Without the flag, a
+reinstall keeps what each entry has. The interactive wizard (`relay install --tui`)
+asks the same question. Restart the harness after changing it.
+
+The server accepts only the exact value `1`, read from its own environment; no
+tool argument can set it, and it is not passed on to delegates. It skips only the
+prompt: unrestricted Codex still needs `AGENT_RELAY_ALLOW_UNSANDBOXED_CODEX=1`
+and an explicit `sandbox: danger-full-access`. If the harness uses the
+agent-relay plugin and not the installer's entry, add the variable to that
+server's env yourself. See [SECURITY.md](../SECURITY.md) for the tradeoff.
+
 ## codex-agent
 
 Environment variables:
@@ -763,7 +792,8 @@ Environment variables:
 - `AGENT_RELAY_ALLOW_UNSANDBOXED_CODEX=1` - local owner opt-in for unrestricted Codex.
   Standalone runs also require an explicit `CODEX_SANDBOX=danger-full-access`.
   MCP runs instead require an explicit `sandbox: danger-full-access` request
-  and an affirmative, per-launch MCP elicitation response before spawning.
+  and an affirmative, per-launch MCP elicitation response before spawning, unless
+  [launch confirmation](#launch-confirmation) is turned off.
   The server ignores any inherited `CODEX_SANDBOX` default.
 - `AGENT_RELAY_SESSION` - optional Codex session ID to resume
 - `AGENT_RELAY_CODEX_BIN` - absolute path to the Codex CLI. Without it the wrapper

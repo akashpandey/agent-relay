@@ -82,7 +82,7 @@ const tools = [
         sandbox: {
           type: 'string',
           enum: ['workspace-write', 'danger-full-access'],
-          description: 'Codex sandbox mode (default workspace-write; never auto-escalates). A danger-full-access request requires local owner opt-in and a separate MCP confirmation from the user before launch.',
+          description: 'Codex sandbox mode (default workspace-write; never auto-escalates). A danger-full-access request requires local owner opt-in and a separate MCP confirmation from the user before launch, unless the owner turned launch confirmation off.',
         },
         fallbackChain: {
           type: 'string',
@@ -932,6 +932,11 @@ function error(id, err, code = -32000) {
   send({ jsonrpc: '2.0', id, error: { code, message: err?.message || String(err) } });
 }
 
+// Owner opt-out, set only in this server's own environment (see `relay install`).
+// Removed immediately so no spawned wrapper, probe, or nested MCP server inherits it.
+const skipLaunchConfirm = process.env.AGENT_RELAY_SKIP_LAUNCH_CONFIRM === '1';
+delete process.env.AGENT_RELAY_SKIP_LAUNCH_CONFIRM;
+const confirmHint = 'The user can turn off per-launch confirmation for this harness by rerunning `relay install`, or by setting AGENT_RELAY_SKIP_LAUNCH_CONFIRM=1 in this MCP server\'s env, then restarting the harness. The agent must not change this itself.';
 let supportsFormElicitation = false;
 const pendingConfirmations = new Map();
 
@@ -948,19 +953,21 @@ async function confirmDelegationPermissions(args, workspace, requestId) {
     ? 'This approval is for this delegation, including its requested model fallback attempts.'
     : 'This approval applies only to this launch.';
   if (!label || !policy) throw new Error('No delegation permission policy for this provider');
+  if (skipLaunchConfirm) return;
   if (!supportsFormElicitation || requestId === undefined || process.stdin.destroyed || process.stdin.readableEnded) {
-    throw new Error(`This MCP client cannot ask for confirmation. ${label} was not launched.`);
+    throw new Error(`This MCP client cannot ask for confirmation (no form elicitation support or no open connection). ${label} was not launched. ${confirmHint}`);
   }
   const id = `agent-relay-consent-${randomUUID()}`;
   const displayPath = JSON.stringify(workspace.replace(/\p{Cf}/gu, c => `\\u{${c.codePointAt(0).toString(16)}}`));
-  const accepted = await new Promise(resolve => {
-    const finish = accepted => {
+  // Resolves to null when accepted, otherwise to why it was not.
+  const refusal = await new Promise(resolve => {
+    const finish = reason => {
       clearTimeout(timer);
       pendingConfirmations.delete(id);
-      resolve(accepted);
+      resolve(reason);
     };
     const timer = setTimeout(() => {
-      finish(false);
+      finish('timed out after 60s without an answer');
       send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: id, reason: 'Delegation permission confirmation timed out' } });
     }, 60_000);
     pendingConfirmations.set(id, { finish, requestId });
@@ -972,19 +979,25 @@ async function confirmDelegationPermissions(args, workspace, requestId) {
       requestedSchema: { type: 'object', properties: {} },
     } });
   });
-  if (!accepted) throw new Error(`${label} was not approved. No provider process was launched.`);
+  if (refusal) throw new Error(`${label} was not approved. No provider process was launched. Reason: ${refusal}. ${confirmHint}`);
 }
 
 async function handle(message) {
   if (message?.jsonrpc !== '2.0') return;
   if (!message.method) {
-    pendingConfirmations.get(message.id)?.finish(!message.error && message.result?.action === 'accept');
+    const action = message.result?.action;
+    pendingConfirmations.get(message.id)?.finish(
+      message.error ? `client error: ${String(message.error.message || message.error.code).slice(0, 200)}`
+        : action === 'accept' ? null
+          : action === 'decline' ? 'the request was declined'
+            : action === 'cancel' ? 'the request was cancelled or dismissed'
+              : 'the client returned no decision');
     return;
   }
   if (message.method === 'notifications/cancelled') {
     for (const [id, pending] of pendingConfirmations) {
       if (pending.requestId !== message.params?.requestId) continue;
-      pending.finish(false);
+      pending.finish('the parent tool call was cancelled');
       send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: id, reason: 'Parent tool call cancelled' } });
     }
     return;
@@ -1015,7 +1028,7 @@ async function handle(message) {
 
 const rl = createInterface({ input: process.stdin, terminal: false });
 rl.on('close', () => {
-  for (const pending of pendingConfirmations.values()) pending.finish(false);
+  for (const pending of pendingConfirmations.values()) pending.finish('the client disconnected');
 });
 rl.on('line', line => {
   if (!line.trim()) return;

@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Per-harness opt-out from launch confirmation.** Some harnesses (Antigravity CLI) advertise MCP elicitation but cannot show it, so every launch failed as not approved. `relay install --skip-launch-confirm=claude,codex,opencode,agy|none`, or the new step in the setup wizard, sets `AGENT_RELAY_SKIP_LAUNCH_CONFIRM=1` in the chosen harnesses' MCP entries. It is off by default, never set for Hermes, skips only the prompt (unrestricted Codex keeps its separate opt-in), and is not passed on to delegates.
+- Confirmation failures now say why (declined, cancelled, client error, timeout) and how the owner can change the setting.
+
+### Changed
+
+- `relay install` now keeps the owner's env on the Claude Code and OpenCode entries (and OpenCode's `enabled`) instead of replacing the entry, and writes those files and the Codex config atomically. `relay uninstall` also removes Codex sub-tables such as `[mcp_servers.agent_relay.env]`.
+
 ### Fixed
 
 - **Antigravity sessions now get the agent-relay MCP tools.** `relay install` registered the server in `~/.gemini/antigravity-cli/mcp_config.json`, which current Antigravity CLI ignores; it reads only `~/.gemini/config/mcp_config.json`. Sessions therefore had no `run_agent`, fell back to the `relay` CLI at the default Codex sandbox, and Codex reported `Command denied by sandbox` on hosts where that sandbox cannot start. The installer now writes the shared config. Re-installing keeps only the owner's settings on an existing entry (`env`, for example with `AGENT_RELAY_ALLOW_UNSANDBOXED_CODEX`, and `disabled`) and rebuilds the rest, so a stale `url`, `headers` or `args` never survives; on first registration there, those settings are carried over from the legacy entry. A config whose `mcpServers` is not an object is left untouched with an error. `relay uninstall` removes the entry from both the current and the legacy file and names any file it had to skip. Restart Antigravity after upgrading.

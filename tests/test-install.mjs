@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
+import { readLaunchConfirmSkips } from '../scripts/launch-confirm.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -679,4 +680,203 @@ test('relay --version prints package version and relay update --check compares a
   } finally {
     await new Promise(resolve => server.close(resolve));
   }
+});
+
+const SKIP = 'AGENT_RELAY_SKIP_LAUNCH_CONFIRM';
+const ALL = ['opencode', 'agy', 'claude', 'codex', 'hermes'];
+const configPaths = home => ({
+  claude: path.join(home, '.claude.json'),
+  opencode: path.join(home, '.config', 'opencode', 'opencode.json'),
+  agy: path.join(home, '.gemini', 'config', 'mcp_config.json'),
+  codex: path.join(home, '.codex', 'config.toml'),
+});
+const readText = file => fs.readFileSync(file, 'utf8');
+const readJson = file => JSON.parse(readText(file));
+function writeFile(file, content) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content, null, 2) + '\n');
+}
+function withFixture(providers, fn) {
+  const fixture = testEnv(providers);
+  fixture.paths = configPaths(fixture.home);
+  try { return fn(fixture); } finally { fs.rmSync(fixture.dir, { recursive: true, force: true }); }
+}
+const relayEntry = paths => ({
+  claude: readJson(paths.claude).mcpServers['agent-relay'],
+  opencode: readJson(paths.opencode).mcp['agent-relay'],
+  agy: readJson(paths.agy).mcpServers['agent-relay'],
+});
+const skipsOn = paths => {
+  const entry = relayEntry(paths);
+  return [
+    entry.claude.env?.[SKIP] === '1' && 'claude',
+    readText(paths.codex).includes(SKIP) && 'codex',
+    entry.opencode.environment?.[SKIP] === '1' && 'opencode',
+    entry.agy.env?.[SKIP] === '1' && 'agy',
+  ].filter(Boolean);
+};
+
+test('--skip-launch-confirm sets, preserves, narrows, and removes the setting per harness', () => {
+  withFixture(ALL, ({ env, home, paths }) => {
+    let result = runInstall(env);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(skipsOn(paths), []);
+    assert.doesNotMatch(result.stdout, /launch confirmation off/);
+
+    result = runInstall(env, ['--skip-launch-confirm=claude,codex,opencode,agy']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(skipsOn(paths), ['claude', 'codex', 'opencode', 'agy']);
+    for (const harness of ['claude', 'codex', 'opencode', 'agy']) assert.match(result.stdout, new RegExp(`${harness}: launch confirmation off`));
+    assert.doesNotMatch(result.stdout, /hermes: launch confirmation off/);
+
+    result = runInstall(env);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(skipsOn(paths), ['claude', 'codex', 'opencode', 'agy']);
+    assert.match(result.stdout, /agy: launch confirmation off/);
+
+    result = runInstall(env, ['--skip-launch-confirm=agy']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(skipsOn(paths), ['agy']);
+    assert.doesNotMatch(result.stdout, /claude: launch confirmation off/);
+
+    result = runInstall(env, ['--skip-launch-confirm=none']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(skipsOn(paths), []);
+    assert.equal(relayEntry(paths).claude.env, undefined);
+    // Hermes is registered through its own CLI and never receives the setting.
+    assert.equal(hermesCalls(home).some(call => call.includes(SKIP)), false);
+  });
+});
+
+test('--skip-launch-confirm keeps unrelated env, settings, and servers', () => {
+  withFixture(ALL, ({ env, paths }) => {
+    writeFile(paths.claude, { numStartups: 3, mcpServers: { keep: { command: '/bin/keep' }, 'agent-relay': { command: '/old', env: { AGENT_RELAY_ALLOW_UNSANDBOXED_CODEX: '1' } } } });
+    writeFile(paths.opencode, { model: 'x', mcp: { keep: { type: 'local', command: ['k'] }, 'agent-relay': { type: 'local', command: ['/old'], enabled: false, environment: { FOO: 'bar' } } } });
+    writeFile(paths.agy, { mcpServers: { keep: { command: '/bin/keep' }, 'agent-relay': { command: '/old', disabled: true, env: { FOO: 'bar' } } } });
+    writeFile(paths.codex, 'model = "m"\n\n[mcp_servers.agent-relay]\ncommand = "/old"\n\n[mcp_servers.agent-relay.env]\nFOO = "bar"\n\n[mcp_servers.keep]\ncommand = "/bin/keep"\n');
+    for (const args of [['--skip-launch-confirm=claude,codex,opencode,agy'], [], ['--skip-launch-confirm=none']]) {
+      const result = runInstall(env, args);
+      assert.equal(result.status, 0, result.stderr);
+      const entry = relayEntry(paths);
+      assert.equal(entry.claude.env.AGENT_RELAY_ALLOW_UNSANDBOXED_CODEX, '1');
+      assert.equal(entry.opencode.environment.FOO, 'bar');
+      assert.equal(entry.opencode.enabled, false);
+      assert.equal(entry.agy.env.FOO, 'bar');
+      assert.equal(entry.agy.disabled, true);
+      assert.equal(readJson(paths.claude).numStartups, 3);
+      assert.equal(readJson(paths.claude).mcpServers.keep.command, '/bin/keep');
+      assert.ok(readJson(paths.opencode).mcp.keep);
+      assert.ok(readJson(paths.agy).mcpServers.keep);
+      const toml = readText(paths.codex);
+      assert.match(toml, /FOO = "bar"/);
+      assert.match(toml, /\[mcp_servers\.keep\]\ncommand = "\/bin\/keep"/);
+      assert.match(toml, /^model = "m"/);
+      assert.equal(toml.includes(SKIP), args[0] !== '--skip-launch-confirm=none');
+    }
+  });
+});
+
+const head = '[mcp_servers.agent_relay]\ncommand = "/r"\n';
+const tail = '\n# about keep\n[mcp_servers.keep]\ncommand = "/bin/keep"\n';
+const set = `${SKIP} = "1"`;
+// [name, before, after enabling, after disabling again]
+const codexShapes = [
+  ['no env', head + tail, `${head}\n[mcp_servers.agent_relay.env]\n${set}\n${tail}`, head + tail],
+  ['env subtable', `${head}\n[mcp_servers.agent_relay.env]\n# mine\nFOO = "bar" # why\n${tail}`,
+    `${head}\n[mcp_servers.agent_relay.env]\n# mine\nFOO = "bar" # why\n${set}\n${tail}`],
+  ['inline env', `${head}env = { FOO = "a, }b", BAR = 'c' } # why\n${tail}`,
+    `${head}env = { FOO = "a, }b", BAR = 'c', ${set} } # why\n${tail}`],
+  ['empty inline env', `${head}env = {}\n${tail}`, `${head}env = { ${set} }\n${tail}`, head + tail],
+  ['dotted env', `${head}env.FOO = "bar"\n${tail}`, `${head}env.FOO = "bar"\nenv.${set}\n${tail}`],
+  ['env array elsewhere in section', `${head}args = [\n  "[x]",\n]\n${tail}`,
+    `${head}args = [\n  "[x]",\n]\n\n[mcp_servers.agent_relay.env]\n${set}\n${tail}`, `${head}args = [\n  "[x]",\n]\n${tail}`],
+  ['header inside a multi-line string', `note = """\n[mcp_servers.agent_relay]\n"""\n${head}${tail}`,
+    `note = """\n[mcp_servers.agent_relay]\n"""\n${head}\n[mcp_servers.agent_relay.env]\n${set}\n${tail}`, `note = """\n[mcp_servers.agent_relay]\n"""\n${head}${tail}`],
+  ['CRLF', head.replace(/\n/g, '\r\n'), `${head}\n[mcp_servers.agent_relay.env]\n${set}\n`.replace(/\n/g, '\r\n'), head.replace(/\n/g, '\r\n')],
+];
+
+for (const [name, before, enabled, disabled = before] of codexShapes) {
+  test(`codex config with ${name} is edited in place`, () => {
+    withFixture(['codex'], ({ env, paths }) => {
+      writeFile(paths.codex, before);
+      for (const [args, expected] of [
+        [['--skip-launch-confirm=codex'], enabled], [['--skip-launch-confirm=codex'], enabled],
+        [[], enabled], [['--skip-launch-confirm=none'], disabled],
+      ]) {
+        const result = runInstall(env, args);
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(readText(paths.codex), expected, args.join(' '));
+      }
+    });
+  });
+}
+
+test('a new codex config gets the section and env table together', () => {
+  withFixture(['codex'], ({ env, paths }) => {
+    assert.equal(runInstall(env, ['--skip-launch-confirm=codex']).status, 0);
+    assert.match(readText(paths.codex), /^\n\[mcp_servers\.agent_relay\]\ncommand = ".*"\nstartup_timeout_sec = 60\n\n\[mcp_servers\.agent_relay\.env\]\nAGENT_RELAY_SKIP_LAUNCH_CONFIRM = "1"\n$/);
+  });
+});
+
+for (const [name, before] of [
+  ['multi-line inline env', `${head}env = {\n  FOO = "bar"\n}\n`],
+  ['env that is not a table', `${head}env = "FOO=bar"\n`],
+  ['multi-line value in the env table', `${head}[mcp_servers.agent_relay.env]\n${SKIP} = """\n0"""\n`],
+  ['server defined as an inline table', '[mcp_servers]\nagent_relay = { command = "/r" }\n'],
+  ['server defined with dotted keys', 'mcp_servers.agent_relay.command = "/r"\n'],
+]) {
+  test(`codex ${name} is refused and left untouched`, () => {
+    withFixture(['codex'], ({ env, paths }) => {
+      writeFile(paths.codex, before);
+      const result = runInstall(env, ['--skip-launch-confirm=codex']);
+      assert.equal(result.status, 1, result.stdout);
+      assert.match(result.stdout, /codex: skill\+bin ok, mcp failed: .*by hand/);
+      assert.equal(readText(paths.codex), before);
+    });
+  });
+}
+
+test('an invalid --skip-launch-confirm changes nothing', () => {
+  withFixture(ALL, ({ env, home }) => {
+    for (const [args, message] of [
+      [['--skip-launch-confirm=hermes'], /never turned off for Hermes/],
+      [['--skip-launch-confirm=claude,hermes'], /never turned off for Hermes/],
+      [['--skip-launch-confirm=vim'], /unknown harness: vim/],
+      [['--skip-launch-confirm=claude,none'], /unknown harness: none/],
+      [['--skip-launch-confirm='], /needs a value/],
+      [['--skip-launch-confirm'], /Usage:/],
+      [['--skip-launch-confirm=claude', '--skip-launch-confirm=none'], /only once/],
+      [['--tui', '--skip-launch-confirm=claude'], /--tui/],
+    ]) {
+      const result = runInstall(env, args);
+      assert.equal(result.status, 2, `${args}: ${result.stdout}`);
+      assert.match(result.stderr, message);
+      assert.deepEqual(fs.readdirSync(home), []);
+    }
+  });
+});
+
+test('uninstall removes the codex env table with its section and nothing else', () => {
+  withFixture(['codex'], ({ env, paths }) => {
+    const before = `model = "m"\n\n[mcp_servers.agent-relay]\ncommand = "/r"\nargs = [\n  "[x]",\n]\n\n[mcp_servers.agent-relay.env]\n${set}\n\n[mcp_servers.agent-relay.tools.run_agent]\napproval_mode = "auto"\n${tail}`;
+    writeFile(paths.codex, before);
+    const result = spawnSync(process.execPath, [cli, 'uninstall', '--yes'], { env: { ...env, AGENT_RELAY_SKIP_STOP_DASHBOARD: '1' }, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /MCP \(codex\): removed/);
+    assert.equal(readText(paths.codex), `model = "m"\n${tail}`);
+  });
+});
+
+test('the launch confirmation reader reports only settings that are on', () => {
+  withFixture([], ({ home, paths }) => {
+    assert.deepEqual([...readLaunchConfirmSkips(home)], []);
+    writeFile(paths.claude, { mcpServers: { 'agent-relay': { env: { [SKIP]: 'true' } } } });
+    writeFile(paths.opencode, { mcp: { 'agent-relay': { environment: { [SKIP]: '1' } } } });
+    writeFile(path.join(home, '.gemini', 'antigravity-cli', 'mcp_config.json'), { mcpServers: { 'agent-relay': { env: { [SKIP]: '1' } } } });
+    writeFile(paths.codex, `${head}env = { ${set} }\n`);
+    assert.deepEqual([...readLaunchConfirmSkips(home)].sort(), ['agy', 'codex', 'opencode']);
+    writeFile(paths.agy, { mcpServers: { 'agent-relay': {} } });
+    writeFile(paths.codex, `${head}[mcp_servers.agent_relay.env]\n# ${set}\n`);
+    assert.deepEqual([...readLaunchConfirmSkips(home)], ['opencode']);
+  });
 });

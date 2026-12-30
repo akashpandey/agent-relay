@@ -16,6 +16,7 @@ We will review reports promptly and publish patches with proper credit.
 1. **Subagent Execution & Sandboxing**:
    - `agent-relay` wrappers execute backing CLIs in non-interactive mode. By design, agents may create, edit, or delete files in the working directory from which they are launched.
    - Always run agents in trusted repositories or disposable git worktrees (`git worktree add ...`).
+   - Over MCP, agent-relay asks the user before each reduced-permission launch. The owner can turn this off per harness (`AGENT_RELAY_SKIP_LAUNCH_CONFIRM=1`, set by `relay install --skip-launch-confirm`; off by default). The tradeoff: a prompt injection or a mistaken agent in that harness can then launch delegates with their permission prompts disabled, without anyone being asked. It does not by itself allow unrestricted Codex, which still needs `AGENT_RELAY_ALLOW_UNSANDBOXED_CODEX=1`; with both set, unrestricted runs are not prompted either.
 2. **Secrets & Logs**:
    - Run logs are saved locally under `~/agent-relay/logs/` (or the directory specified by `AGENT_RELAY_LOG_DIR`).
    - These logs may contain prompts, tool outputs, and repository snippets generated during agent execution. They are created with default user file permissions.

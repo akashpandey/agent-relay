@@ -35,6 +35,8 @@ test('Hermes portable package pins the MCP server to the package version', () =>
   assert.equal(server.type, 'stdio');
   assert.equal(server.command, 'npx');
   assert.deepEqual(server.args, ['-y', '-p', `@akashpandey/agent-relay@${version}`, 'agent-relay-mcp']);
+  // The launch-confirmation opt-out belongs to the machine owner; the Hermes package never sets it.
+  assert.doesNotMatch(fs.readFileSync(path.join(root, 'plugins/hermes/mcp.json'), 'utf8'), /AGENT_RELAY_SKIP_LAUNCH_CONFIRM/);
   // Env entries may only forward the user's own variables; never hard-code values or secrets.
   for (const [key, value] of Object.entries(server.env || {})) assert.equal(value, `\${${key}}`);
   assert.equal(plugin.extensions['com.nousresearch.hermes'].servers['agent-relay'].trust, 'untrusted');

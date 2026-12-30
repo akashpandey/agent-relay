@@ -240,6 +240,9 @@ your harness after either path and confirm `run_agent` and `get_run_result`
 appear. Shell usage does not require MCP. Avoid registering the same server
 through both a plugin and manual configuration.
 
+Agent Relay asks before each reduced-permission delegate launch. To turn that off
+for a harness, see [Launch confirmation](./REFERENCE.md#launch-confirmation).
+
 ### 7. Maintenance and removal
 
 Docker commands run from the install directory:
@@ -307,6 +310,7 @@ manually.
 | Docker permission/connection error | Make `docker info` succeed; check daemon and WSL integration. |
 | Dashboard unavailable | Check Compose status/logs or the Node terminal; ensure port 4242 is free. |
 | Task absent | Compare its printed log path with dashboard mounts and data overrides. |
+| `... was not approved. No provider process was launched.` | The harness declined or could not show the launch prompt (Antigravity CLI cannot). To stop being asked there: `relay install --skip-launch-confirm=agy`, then restart it. Read [Launch confirmation](./REFERENCE.md#launch-confirmation) first. |
 | Session details/costs absent | Check provider mounts; not every provider records every metric. |
 | Empty summary/verification | Inspect logs and result; missing outcome contracts mean unverified work. |
 | MCP tools absent | Restart the harness and check its configured executable path. |

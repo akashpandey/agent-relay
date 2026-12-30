@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { SKIP_HARNESSES, readLaunchConfirmSkips } from './launch-confirm.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const repoDir = path.resolve(path.dirname(__filename), '..');
@@ -205,6 +206,28 @@ ${c.dim}Interactive Setup Wizard & Environment Configurator${c.reset}
     initiallyChecked
   );
 
+  // Launch confirmation. Asked only interactively; otherwise no flag is passed
+  // and every harness keeps what it already has.
+  const confirmable = detectedHarnesses.filter(h => SKIP_HARNESSES.includes(h.id) && selectedHarnessIds.includes(h.id));
+  let skipConfirmIds = null;
+  if (confirmable.length && isTTY && process.stdin.isTTY) {
+    console.log(`
+${c.bold}Launch confirmation${c.reset}
+agent-relay normally asks you before each delegate launch.
+Delegates run with their own permission prompts disabled.
+${c.yellow}If you turn confirmation off for a harness, an agent in that
+harness can start delegates without asking you.${c.reset}
+Antigravity CLI currently cannot show the confirmation, so launches
+from it fail while confirmation is on.
+Leave everything unchecked to keep being asked.`);
+    const current = readLaunchConfirmSkips(process.env.HOME || os.homedir());
+    skipConfirmIds = await selectCheckboxes(
+      'Which harnesses may launch delegates without asking?',
+      confirmable.map(h => ({ id: h.id, name: h.name })),
+      confirmable.filter(h => current.has(h.id)).map(h => h.id)
+    );
+  }
+
   // 2. Claude Code SessionStart Hook
   let enableClaudeHook = false;
   if (selectedHarnessIds.includes('claude')) {
@@ -255,6 +278,9 @@ ${c.dim}Interactive Setup Wizard & Environment Configurator${c.reset}
   if (selectedHarnessIds.includes('claude')) {
     console.log(`  • Claude Code SessionStart hook: ${enableClaudeHook ? `${c.green}Enabled${c.reset}` : `${c.dim}Disabled${c.reset}`}`);
   }
+  if (skipConfirmIds) {
+    console.log(`  • Launch without asking: ${skipConfirmIds.length ? `${c.yellow}${skipConfirmIds.join(', ')}${c.reset}` : `${c.green}none (always ask)${c.reset}`}`);
+  }
   console.log(`  • Dashboard setup: ${c.cyan}${dashboardChoice}${c.reset}`);
 
   const proceedChoice = await selectRadio(
@@ -283,6 +309,8 @@ ${c.dim}Interactive Setup Wizard & Environment Configurator${c.reset}
   } else {
     flags.push('--no-dashboard');
   }
+
+  if (skipConfirmIds) flags.push(`--skip-launch-confirm=${skipConfirmIds.join(',') || 'none'}`);
 
   // Execute relay install CLI internally with selected arguments (which also
   // invokes install-skill once, scoped to AGENT_RELAY_SELECTED_PROVIDERS).

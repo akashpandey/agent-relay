@@ -14,6 +14,15 @@ import { providerEnv } from './provider-env.mjs';
 import { runInstallationTui } from './install-tui.mjs';
 import { runProbeCommand } from './model-probe.mjs';
 import {
+  SKIP_HARNESSES,
+  SKIP_LAUNCH_CONFIRM,
+  hasCodexRelayServer,
+  hasUneditableCodexRelayServer,
+  readLaunchConfirmSkips,
+  removeCodexRelayServer,
+  setCodexSkipLaunchConfirm,
+} from './launch-confirm.mjs';
+import {
   GLOBAL_CONFIG_PATH,
   discoverHostModels,
   generateConfigFileContent,
@@ -43,6 +52,7 @@ function usage() {
   ${cmdName} init [--tui]
   ${cmdName} config init [--global]
   ${cmdName} install [--tui] [--dashboard|--no-dashboard] [--hooks|--no-hooks]
+      [--skip-launch-confirm=claude,codex,opencode,agy|none]
   ${cmdName} update [--check]
   ${cmdName} uninstall [--dry-run] [--purge] [--yes]
   ${cmdName} --version
@@ -118,7 +128,23 @@ async function initWorkspaces() {
   console.log(`✓ Wrote ${workspaces.length} workspaces to ${configPath}`);
 }
 
-async function installMcp(onlyProviders = null) {
+// Keep only the owner's settings from an existing MCP entry and rebuild the
+// transport, then apply --skip-launch-confirm (null leaves the env as it was).
+function ownerSettings(entry, envKey, skip, flags = ['disabled']) {
+  const kept = {};
+  if (isPlainObject(entry)) {
+    if (isPlainObject(entry[envKey])) kept[envKey] = { ...entry[envKey] };
+    for (const flag of flags) if (typeof entry[flag] === 'boolean') kept[flag] = entry[flag];
+  }
+  if (skip === true) kept[envKey] = { ...kept[envKey], [SKIP_LAUNCH_CONFIRM]: '1' };
+  else if (skip === false && kept[envKey] && SKIP_LAUNCH_CONFIRM in kept[envKey]) {
+    delete kept[envKey][SKIP_LAUNCH_CONFIRM];
+    if (!Object.keys(kept[envKey]).length) delete kept[envKey];
+  }
+  return kept;
+}
+
+async function installMcp(onlyProviders = null, skipConfirm = null) {
   const home = os.homedir();
   const mcpBin = path.join(home, '.local', 'bin', 'agent-relay-mcp');
   const fallbackBin = path.join(repoDir, 'agent-relay-mcp');
@@ -128,6 +154,7 @@ async function installMcp(onlyProviders = null) {
   let configuredCount = 0;
   const results = new Map();
   const enabled = provider => !onlyProviders || onlyProviders.has(provider);
+  const skip = harness => (skipConfirm ? skipConfirm.has(harness) : null);
 
   // 1. Claude Code (~/.claude.json)
   if (enabled('claude')) try {
@@ -142,8 +169,8 @@ async function installMcp(onlyProviders = null) {
       if (typeof claudeConfig !== 'object' || claudeConfig === null) throw new Error(`${displayPath(claudePath)} is not a JSON object; not overwriting`);
     }
     claudeConfig.mcpServers = claudeConfig.mcpServers || {};
-    claudeConfig.mcpServers['agent-relay'] = { command: targetBin };
-    fs.writeFileSync(claudePath, JSON.stringify(claudeConfig, null, 2) + '\n');
+    claudeConfig.mcpServers['agent-relay'] = { command: targetBin, ...ownerSettings(claudeConfig.mcpServers['agent-relay'], 'env', skip('claude')) };
+    writeFileAtomic(claudePath, JSON.stringify(claudeConfig, null, 2) + '\n');
     console.log(`✓ Configured Claude Code (${displayPath(claudePath)})`);
     configuredCount++;
     results.set('claude', 'registered');
@@ -170,9 +197,10 @@ async function installMcp(onlyProviders = null) {
         type: 'local',
         command: [targetBin],
         enabled: true,
+        ...ownerSettings(opencodeConfig.mcp['agent-relay'], 'environment', skip('opencode'), ['enabled', 'disabled']),
       };
       fs.mkdirSync(opencodeDir, { recursive: true });
-      fs.writeFileSync(opencodePath, JSON.stringify(opencodeConfig, null, 2) + '\n');
+      writeFileAtomic(opencodePath, JSON.stringify(opencodeConfig, null, 2) + '\n');
       console.log(`✓ Configured OpenCode (${displayPath(opencodePath)})`);
       configuredCount++;
       results.set('opencode', 'registered');
@@ -204,16 +232,9 @@ async function installMcp(onlyProviders = null) {
       // Keep only the owner's settings (env such as the Codex opt-in, disabled)
       // and rebuild the transport, so a stale url/headers/args never survives.
       // On first registration here, carry them over from the legacy file.
-      const ownerSettings = (entry) => {
-        if (!isPlainObject(entry)) return {};
-        const kept = {};
-        if (isPlainObject(entry.env)) kept.env = entry.env;
-        if (typeof entry.disabled === 'boolean') kept.disabled = entry.disabled;
-        return kept;
-      };
       let previousAgy = agyConfig.mcpServers['agent-relay'];
       if (previousAgy === undefined) previousAgy = readJsonMcpEntry(path.join(home, '.gemini', 'antigravity-cli', 'mcp_config.json'), 'mcpServers', 'agent-relay');
-      agyConfig.mcpServers['agent-relay'] = { command: targetBin, ...ownerSettings(previousAgy) };
+      agyConfig.mcpServers['agent-relay'] = { command: targetBin, ...ownerSettings(previousAgy, 'env', skip('agy')) };
       fs.mkdirSync(agyCliDir, { recursive: true });
       writeFileAtomic(agyConfigPath, JSON.stringify(agyConfig, null, 2) + '\n');
       console.log(`✓ Configured Antigravity CLI (${displayPath(agyConfigPath)})`);
@@ -231,16 +252,22 @@ async function installMcp(onlyProviders = null) {
     const codexPath = path.join(codexDir, 'config.toml');
     if (onlyProviders || fs.existsSync(codexDir)) {
       fs.mkdirSync(codexDir, { recursive: true });
-      let content = fs.existsSync(codexPath) ? fs.readFileSync(codexPath, 'utf8') : '';
-      if (!content.includes('[mcp_servers.agent_relay]') && !content.includes('[mcp_servers.agent-relay]')) {
-        const tomlSnippet = `\n[mcp_servers.agent_relay]\ncommand = "${targetBin}"\nstartup_timeout_sec = 60\n`;
-        fs.appendFileSync(codexPath, tomlSnippet);
-        console.log(`✓ Configured OpenAI Codex (${displayPath(codexPath)})`);
-        configuredCount++;
-      } else {
-        console.log(`✓ OpenAI Codex already configured (${displayPath(codexPath)})`);
-        configuredCount++;
+      const original = fs.existsSync(codexPath) ? fs.readFileSync(codexPath, 'utf8') : '';
+      const manual = reason => new Error(`cannot safely edit ${displayPath(codexPath)} (${reason}); left unchanged. ` +
+        `Add or remove ${SKIP_LAUNCH_CONFIRM} = "1" in the env of the agent-relay MCP server by hand`);
+      let content = original;
+      const registered = hasCodexRelayServer(content);
+      if (!registered) {
+        if (hasUneditableCodexRelayServer(content)) throw manual('agent-relay is defined without its own table header');
+        content += `\n[mcp_servers.agent_relay]\ncommand = "${targetBin}"\nstartup_timeout_sec = 60\n`;
       }
+      if (skipConfirm) {
+        try { content = setCodexSkipLaunchConfirm(content, skip('codex')); }
+        catch (err) { throw manual(err.message); }
+      }
+      if (content !== original) writeFileAtomic(codexPath, content);
+      console.log(`✓ ${registered ? 'OpenAI Codex already configured' : 'Configured OpenAI Codex'} (${displayPath(codexPath)})`);
+      configuredCount++;
       results.set('codex', 'registered');
     }
   } catch (err) {
@@ -417,16 +444,38 @@ function colorSummaryLine(line, useColor) {
   return line;
 }
 
+// null when the flag is absent (keep what each harness has), else the harnesses to turn off.
+function parseSkipLaunchConfirm(argv) {
+  const prefix = '--skip-launch-confirm=';
+  const values = argv.filter(arg => arg.startsWith(prefix)).map(arg => arg.slice(prefix.length));
+  if (!values.length) return null;
+  const fail = message => {
+    console.error(`${cmdName}: ${message}`);
+    process.exit(2);
+  };
+  if (values.length > 1) fail('--skip-launch-confirm may be given only once');
+  if (argv.includes('--tui')) fail('--skip-launch-confirm cannot be combined with --tui (the wizard asks for it)');
+  if (values[0] === 'none') return new Set();
+  const names = values[0].split(',').map(name => name.trim()).filter(Boolean);
+  if (!names.length) fail(`--skip-launch-confirm needs a value: ${SKIP_HARNESSES.join(',')} or none`);
+  for (const name of names) {
+    if (name === 'hermes') fail('launch confirmation is never turned off for Hermes by the installer (see docs/HERMES.md)');
+    if (!SKIP_HARNESSES.includes(name)) fail(`unknown harness: ${name} (use ${SKIP_HARNESSES.join(',')} or none)`);
+  }
+  return new Set(names);
+}
+
 async function installRelay(argv) {
+  const skipConfirm = parseSkipLaunchConfirm(argv);
   if (argv.includes('--tui') || (!argv.length && process.stdout.isTTY && !process.env.CI)) {
     return runInstallationTui();
   }
 
   const validFlags = ['--tui', '--dashboard', '--no-dashboard', '--hooks', '--no-hooks'];
-  const invalid = argv.filter(arg => !validFlags.includes(arg));
+  const invalid = argv.filter(arg => !validFlags.includes(arg) && !arg.startsWith('--skip-launch-confirm='));
   if (invalid.length || (argv.includes('--dashboard') && argv.includes('--no-dashboard')) ||
       (argv.includes('--hooks') && argv.includes('--no-hooks'))) {
-    console.error(`Usage: ${cmdName} install [--tui] [--dashboard|--no-dashboard] [--hooks|--no-hooks]`);
+    console.error(`Usage: ${cmdName} install [--tui] [--dashboard|--no-dashboard] [--hooks|--no-hooks] [--skip-launch-confirm=${SKIP_HARNESSES.join(',')}|none]`);
     process.exit(2);
   }
 
@@ -440,7 +489,7 @@ async function installRelay(argv) {
   );
   const links = spawnSync(path.join(repoDir, 'install-skill'), [], { cwd: repoDir, stdio: 'inherit', env: process.env });
   const linksOk = links.status === 0;
-  const mcp = await installMcp(detected);
+  const mcp = await installMcp(detected, skipConfirm);
 
   const useColor = Boolean(process.stdout.isTTY) && !('NO_COLOR' in process.env && process.env.NO_COLOR !== '');
 
@@ -450,6 +499,12 @@ async function installRelay(argv) {
       ? `${provider}: not found on PATH, skipped`
       : `${provider}: skill+bin ${linksOk ? 'ok' : 'failed'}, mcp ${mcp.get(provider) || 'failed'}`;
     console.log(colorSummaryLine(line, useColor));
+  }
+  for (const harness of readLaunchConfirmSkips(os.homedir())) {
+    console.log(`${harness}: launch confirmation off (delegates start without asking)`);
+  }
+  for (const harness of skipConfirm || []) {
+    if (!detected.has(harness)) console.log(`${harness}: not set up in this run, so --skip-launch-confirm did not apply to it`);
   }
 
   const hooksMode = argv.includes('--hooks') ? 'yes' : argv.includes('--no-hooks') ? 'no' : 'ask';
@@ -588,12 +643,14 @@ function removeJsonMcpEntry(filePath, rootKey, serverKey, dryRun) {
 
 function removeCodexTomlEntry(filePath, dryRun) {
   if (!fs.existsSync(filePath)) return 'not found';
-  const original = fs.readFileSync(filePath, 'utf8');
-  const sectionRe = /\n?\[mcp_servers\.agent[_-]relay\][\s\S]*?(?=\n\[|\s*$)/g;
-  if (!sectionRe.test(original)) return 'not configured';
+  const updated = removeCodexRelayServer(fs.readFileSync(filePath, 'utf8'));
+  if (updated === null) return 'not configured';
   if (!dryRun) {
-    const updated = original.replace(sectionRe, '').replace(/\n{3,}/g, '\n\n').trimEnd();
-    fs.writeFileSync(filePath, updated ? `${updated}\n` : '');
+    try {
+      writeFileAtomic(filePath, updated);
+    } catch (err) {
+      return `skipped (write failed: ${err.message})`;
+    }
   }
   return dryRun ? 'would remove' : 'removed';
 }

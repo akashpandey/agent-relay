@@ -99,6 +99,12 @@ approve everything automatically answers it without asking you: Codex with
 policy in any harness you let launch these modes, or keep the Codex opt-in off
 for that harness.
 
+The Hermes plugin does not expose a way to turn this confirmation off, and
+`relay install` never does so for Hermes. If you register the server manually,
+you can set `AGENT_RELAY_SKIP_LAUNCH_CONFIRM: "1"` in that entry's `env` at your
+own risk: Hermes can then launch reduced-permission delegates without asking
+you. See [Launch confirmation](./REFERENCE.md#launch-confirmation).
+
 ## First task
 
 > *"Use agent-relay to have Claude (haiku, low effort) read `calc.py` in

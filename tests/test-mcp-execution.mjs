@@ -22,6 +22,7 @@ async function fixture(fn, overrides = {}, onElicitation) {
   fs.writeFileSync(path.join(bin, 'provider'), `#!/usr/bin/env node
 const fs = require('fs');
 const mode = process.argv[process.argv.indexOf('--sandbox') + 1];
+fs.appendFileSync(process.env.AGENT_RELAY_DATA_DIR + '/skip-env', (process.env.AGENT_RELAY_SKIP_LAUNCH_CONFIRM ?? 'unset') + '\\n');
 fs.appendFileSync(process.env.AGENT_RELAY_DATA_DIR + '/sandbox-modes', mode + '\\n');
 const prompt = process.argv.at(-1);
 if (prompt.includes('simulate sandbox failure') && mode === 'workspace-write') {
@@ -45,6 +46,7 @@ setTimeout(() => console.log(JSON.stringify({type:'item.completed',item:{type:'a
        AGENT_RELAY_ROUTING_CONFIG: path.join(dir, 'routing.json') };
   delete env.CODEX_SANDBOX;
   delete env.AGENT_RELAY_ALLOW_UNSANDBOXED_CODEX;
+  delete env.AGENT_RELAY_SKIP_LAUNCH_CONFIRM;
   Object.assign(env, overrides);
   const child = spawn(process.execPath, [root + '/scripts/mcp-server.mjs'], {
     cwd: root, env,
@@ -61,7 +63,9 @@ setTimeout(() => console.log(JSON.stringify({type:'item.completed',item:{type:'a
       const response = JSON.parse(line);
       if (response.method === 'elicitation/create') {
         const answer = onElicitation?.(response, { logs, workspace });
-        if (answer !== undefined) child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: response.id, result: { action: answer } }) + '\n');
+        // A string answers with that action; an object is sent as the response body (e.g. { error }).
+        const body = typeof answer === 'string' ? { result: { action: answer } } : answer;
+        if (body !== undefined) child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: response.id, ...body }) + '\n');
         continue;
       }
       pending.get(response.id)?.(response);
@@ -371,4 +375,103 @@ if (process.argv[3] === 'stop') {
       if (worker.exitCode === null && worker.signalCode === null) { worker.kill('SIGKILL'); await workerExited; }
     }
   });
+});
+
+const HINT = /relay install.*AGENT_RELAY_SKIP_LAUNCH_CONFIRM=1.*restart.*must not/s;
+const capable = { protocolVersion: '2025-11-25', capabilities: { elicitation: { form: {} } } };
+const lines = file => fs.readFileSync(file, 'utf8').trim().split('\n');
+
+for (const provider of ['claude', 'antigravity', 'opencode']) {
+  test(`owner opt-out launches ${provider} without any confirmation prompt`, { timeout: 20000 }, async () => {
+    let prompts = 0;
+    await fixture(async ({ dir, workspace, tool, request }) => {
+      // No elicitation capability at all, then a capable client: neither is asked.
+      await tool('run_agent', { provider, workspace, prompt: 'test' });
+      await request('initialize', capable);
+      await tool('run_agent', { provider, workspace, prompt: 'test' });
+      assert.equal(prompts, 0);
+      assert.deepEqual(lines(path.join(dir, 'skip-env')), ['unset', 'unset']);
+    }, { AGENT_RELAY_SKIP_LAUNCH_CONFIRM: '1' }, () => { prompts++; return 'decline'; });
+  });
+}
+
+test('only the exact value 1 turns confirmation off', { timeout: 30000 }, async () => {
+  for (const value of ['0', 'true', '', ' 1']) {
+    let prompts = 0;
+    await fixture(async ({ workspace, logs, tool, request }) => {
+      const args = { provider: 'claude', workspace, prompt: 'test' };
+      await assert.rejects(tool('run_agent', args), /cannot ask for confirmation/);
+      await request('initialize', capable);
+      await assert.rejects(tool('run_agent', args), /not approved/);
+      assert.equal(prompts, 1, `value ${JSON.stringify(value)}`);
+      assert.deepEqual(fs.readdirSync(logs), []);
+    }, { AGENT_RELAY_SKIP_LAUNCH_CONFIRM: value }, () => { prompts++; return 'decline'; });
+  }
+});
+
+test('a tool argument cannot turn confirmation off', async () => {
+  await fixture(async ({ workspace, logs, tool }) => {
+    for (const key of ['skipLaunchConfirm', 'AGENT_RELAY_SKIP_LAUNCH_CONFIRM']) {
+      await assert.rejects(tool('run_agent', { provider: 'claude', workspace, prompt: 'test', [key]: '1' }), /unknown argument/);
+    }
+    assert.deepEqual(fs.readdirSync(logs), []);
+  });
+});
+
+test('owner opt-out does not enable unrestricted Codex by itself', async () => {
+  await fixture(async ({ workspace, logs, tool }) => {
+    await assert.rejects(tool('run_agent', { provider: 'codex', workspace, prompt: 'test', sandbox: 'danger-full-access' }),
+      /local server owner.*opt in/);
+    assert.deepEqual(fs.readdirSync(logs), []);
+  }, { AGENT_RELAY_SKIP_LAUNCH_CONFIRM: '1' });
+});
+
+test('with both owner settings unrestricted Codex still needs an explicit sandbox and is not prompted', { timeout: 20000 }, async () => {
+  await fixture(async ({ dir, workspace, tool }) => {
+    const args = { provider: 'codex', workspace, prompt: 'test' };
+    await tool('run_agent', args);
+    await tool('run_agent', { ...args, sandbox: 'danger-full-access' });
+    assert.deepEqual(lines(path.join(dir, 'sandbox-modes')), ['workspace-write', 'danger-full-access']);
+  }, { AGENT_RELAY_SKIP_LAUNCH_CONFIRM: '1', AGENT_RELAY_ALLOW_UNSANDBOXED_CODEX: '1' });
+});
+
+test('owner opt-out never reaches takeover, continuation, or probe processes', { timeout: 30000 }, async () => {
+  await fixture(async ({ dir, workspace, tool }) => {
+    const db = new DatabaseSync(path.join(dir, 'codex', 'state_5.sqlite'));
+    try {
+      db.exec('CREATE TABLE threads(id TEXT, cwd TEXT, model TEXT, tokens_used INTEGER, first_user_message TEXT, rollout_path TEXT, created_at INTEGER)');
+      db.prepare('INSERT INTO threads VALUES (?,?,?,0,?,NULL,?)').run('s1', workspace, 'mock', 'goal', 1);
+    } finally { db.close(); }
+    await tool('takeover_run', { workspace, provider: 'claude', execute: true });
+    await tool('continue_run', { workspace, provider: 'antigravity', prompt: 'follow-up', execute: true });
+    await tool('run_agent', { workspace, provider: 'codex', prompt: 'test' });
+    await tool('continue_run', { workspace, prompt: 'follow-up', execute: true });
+    await tool('probe_model', { provider: 'codex', model: 'mock' });
+    const seen = lines(path.join(dir, 'skip-env'));
+    assert.equal(seen.length, 5);
+    assert.deepEqual([...new Set(seen)], ['unset']);
+  }, { AGENT_RELAY_SKIP_LAUNCH_CONFIRM: '1' });
+});
+
+test('confirmation failures say why and how the owner can change it', { timeout: 20000 }, async () => {
+  let answer = 'decline';
+  await fixture(async ({ workspace, logs, tool, request }) => {
+    const launch = () => tool('run_agent', { provider: 'opencode', workspace, prompt: 'test' })
+      .then(() => assert.fail('launched'), error => error.message);
+    let message = await launch();
+    assert.match(message, /cannot ask for confirmation/);
+    assert.match(message, HINT);
+    await request('initialize', capable);
+    for (const [response, reason] of [
+      ['decline', /declined/], ['cancel', /cancelled/],
+      [{ error: { code: -32603, message: 'no interactive UI' } }, /client error: no interactive UI/],
+    ]) {
+      answer = response;
+      message = await launch();
+      assert.match(message, /OpenCode was not approved\. No provider process was launched\./);
+      assert.match(message, reason);
+      assert.match(message, HINT);
+    }
+    assert.deepEqual(fs.readdirSync(logs), []);
+  }, {}, () => answer);
 });
