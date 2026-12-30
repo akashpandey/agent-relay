@@ -48,7 +48,7 @@ test('every wrapper writes a failed sentinel on TERM', { timeout: 30000 }, async
   const bin = path.join(dir, 'bin');
   fs.mkdirSync(bin);
   fs.writeFileSync(path.join(bin, 'systemctl'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
-  fs.writeFileSync(path.join(bin, 'provider'), '#!/bin/sh\nprintf "ready\\n"\nsleep 60\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'provider'), '#!/bin/sh\n[ "$1" != sandbox ] || exit 0\nprintf "ready\\n"\nsleep 60\n', { mode: 0o755 });
   try {
     for (const [provider, variable] of [['codex', 'CODEX'], ['claude', 'CLAUDE'], ['opencode', 'OPENCODE'], ['antigravity', 'AGY']]) {
       const logs = path.join(dir, provider);

@@ -311,6 +311,7 @@ manually.
 | Dashboard unavailable | Check Compose status/logs or the Node terminal; ensure port 4242 is free. |
 | Task absent | Compare its printed log path with dashboard mounts and data overrides. |
 | `... was not approved. No provider process was launched.` | The harness declined or could not show the launch prompt (Antigravity CLI cannot). To stop being asked there: `relay install --skip-launch-confirm=agy`, then restart it. Read [Launch confirmation](./REFERENCE.md#launch-confirmation) first. |
+| Codex shell commands all `denied by sandbox`, or a run blocker saying the sandbox self-test failed, or a doctor `[FAIL] codex sandbox can start` | Common on Ubuntu 24.04+, where AppArmor blocks bubblewrap. Apply the fix printed with the message ([Codex sandboxing](https://developers.openai.com/codex/concepts/sandboxing)), then check that `codex sandbox -- true` succeeds. |
 | Session details/costs absent | Check provider mounts; not every provider records every metric. |
 | Empty summary/verification | Inspect logs and result; missing outcome contracts mean unverified work. |
 | MCP tools absent | Restart the harness and check its configured executable path. |

@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Codex sandbox check.** On Linux, `codex-agent` checks that the Codex sandbox can start before a `read-only` or `workspace-write` run. When the self-test hits a bubblewrap error (for example AppArmor on Ubuntu 24.04), the run still launches unchanged and warns that shell commands are likely denied. Unless a shell command in the run succeeds, its result carries the reason and fix in `blockers` and is not `accepted`. `agent-doctor` reports the same check.
+
 ## [1.15.0] - 2026-12-30
 
 ### Added

@@ -7,6 +7,8 @@ compose_dir="$HOME/docker/agent-relay"
 compose_link="$compose_dir/docker-compose.yml"
 hook="$repo_dir/.git/hooks/post-commit"
 ok=0
+. "$repo_dir/scripts/provider-bin.sh"
+. "$repo_dir/scripts/codex-sandbox-check.sh"
 
 check() {
   label="$1"
@@ -44,5 +46,15 @@ else
   printf '[FAIL] node available for HTTP check\n'
   ok=1
 fi
+
+codex_sandbox_check "${AGENT_RELAY_CODEX_BIN:-${SUBAGENT_CODEX_BIN:-$(provider_bin codex)}}"
+case "$sandbox_state" in
+  ok) printf '[OK] codex sandbox can start\n' ;;
+  unavailable)
+    printf '[FAIL] codex sandbox can start: %s\n  fix: %s\n' "$sandbox_reason" "$sandbox_hint"
+    ok=1
+    ;;
+  *) printf '[SKIP] codex sandbox check: %s\n' "$sandbox_reason" ;;
+esac
 
 exit "$ok"

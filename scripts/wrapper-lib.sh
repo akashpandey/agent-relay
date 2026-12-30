@@ -19,6 +19,9 @@
 #                       it from their own timeout variable (format differs:
 #                       plain seconds vs suffixed duration).
 # Optional overrides:
+#   provider_preflight()  runs before launch; what it appends to $log_file sits
+#                         just ahead of the output marker, where neither the
+#                         echoed prompt nor the provider can write.
 #   provider_extract_session()  sets sess_id from $log_file; the default is the
 #                         JSON/session-id double grep used by codex and claude.
 # The wrapper keeps: usage/--models/--help, arg building (`set --`), the stderr
@@ -126,6 +129,10 @@ run_agent_runtime() {
     _missing_msg="$provider_name-agent: cannot find the $_missing_cli CLI on PATH or in ~/.local/bin, nvm, ~/.npm-global/bin, ~/.bun/bin, ~/.volta/bin or /usr/local/bin. The MCP server's PATH can differ from your shell's: install it there, or set $_missing_var to its absolute path."
     printf '%s\n' "$_missing_msg" >> "$log_file"
     printf '%s\n' "$_missing_msg" >&2
+  fi
+
+  if command -v provider_preflight >/dev/null 2>&1; then
+    provider_preflight
   fi
 
   # Register run start in SQLite database immediately

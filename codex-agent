@@ -4,6 +4,7 @@ set -eu
 script_path="$(readlink -f "$0" 2>/dev/null || realpath "$0" 2>/dev/null || echo "$0")"
 repo_dir="$(cd "$(dirname "$script_path")" && pwd -P)"
 . "$repo_dir/scripts/provider-bin.sh"
+. "$repo_dir/scripts/codex-sandbox-check.sh"
 
 workspace="$(pwd -P)"
 canonical_workspace=""
@@ -148,6 +149,17 @@ resolve_codex_model() {
       echo "$raw_model"
       ;;
   esac
+}
+
+# Warn, never block: delegates can still work through MCP tools. write-done.mjs
+# turns this line into a result blocker.
+provider_preflight() {
+  [ "$sandbox" != danger-full-access ] || return 0
+  codex_sandbox_check "$codex_bin"
+  [ "$sandbox_state" = unavailable ] || return 0
+  _notice="agent-relay: codex-sandbox-unavailable: the Codex sandbox self-test failed, so shell commands are likely denied. $sandbox_reason. Fix: $sandbox_hint"
+  printf '%s\n' "$_notice" >> "$log_file"
+  printf '%s\n' "$_notice" >&2
 }
 
 cd "$workspace"

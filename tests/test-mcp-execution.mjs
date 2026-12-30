@@ -21,6 +21,7 @@ async function fixture(fn, overrides = {}, onElicitation) {
   fs.writeFileSync(path.join(bin, 'unshare'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
   fs.writeFileSync(path.join(bin, 'provider'), `#!/usr/bin/env node
 const fs = require('fs');
+if (process.argv[2] === 'sandbox') process.exit(0); // codex-agent's preflight
 const mode = process.argv[process.argv.indexOf('--sandbox') + 1];
 fs.appendFileSync(process.env.AGENT_RELAY_DATA_DIR + '/skip-env', (process.env.AGENT_RELAY_SKIP_LAUNCH_CONFIRM ?? 'unset') + '\\n');
 fs.appendFileSync(process.env.AGENT_RELAY_DATA_DIR + '/sandbox-modes', mode + '\\n');

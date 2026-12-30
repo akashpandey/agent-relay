@@ -16,6 +16,7 @@ try {
   const messages = [];
   let recordedSession = null;
   let runningStreamText = '';
+  let commandSucceeded = false;
   for (const line of body.split('\n')) {
     try {
       const event = JSON.parse(line);
@@ -24,6 +25,7 @@ try {
       if (event.type === 'assistant') {
         messages.push((event.message?.content || []).filter(part => part.type === 'text').map(part => part.text).join(''));
       }
+      if (event.type === 'item.completed' && event.item?.type === 'command_execution' && event.item.exit_code === 0) commandSucceeded = true;
       if (event.type === 'item.completed' && event.item?.type === 'agent_message' && typeof event.item.text === 'string') messages.push(event.item.text);
       if (event.type === 'text' && event.part?.type === 'text' && typeof event.part.text === 'string') messages.push(event.part.text);
       if (event.event === 'step_update' && event.step_update?.text_delta) {
@@ -60,6 +62,15 @@ try {
     result.outcome = 'failed';
     result.attentionRequired = true;
     result.blockers.push(`Wrapper exited with code ${exitCode}.`);
+  }
+  // Only the wrapper's own line counts: the one directly above the output marker,
+  // which neither the echoed prompt nor the provider can write. The self-test can
+  // fail where the run's own shell works, so one succeeded command clears it.
+  const [notice, outputStart] = buffer.subarray(0, start).toString('utf8').split('\n').slice(-3);
+  const sandboxMarker = 'agent-relay: codex-sandbox-unavailable: ';
+  if (provider === 'codex' && !commandSucceeded && outputStart === `agent-output-start: ${pid}` && notice.startsWith(sandboxMarker)) {
+    result.attentionRequired = true;
+    result.blockers.push(notice.slice(sandboxMarker.length));
   }
   const sessionId = recordedSession
     || body.match(/session\.id=([^\s]+)/)?.[1]

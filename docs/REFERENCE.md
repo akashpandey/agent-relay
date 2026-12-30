@@ -813,6 +813,14 @@ Behavior:
 - fails the run if the selected sandbox cannot start; never retries unrestricted.
   Prefer fixing the host sandbox. Unrestricted mode can act with your OS user’s
   permissions beyond the selected workspace.
+- on Linux, before a `read-only` or `workspace-write` run, checks `codex sandbox -- true`
+  (at most 10 seconds). If it fails with a bubblewrap/user-namespace error, the run still
+  launches in the same mode, but the log and stderr carry an
+  `agent-relay: codex-sandbox-unavailable:` line, and the result reports it in `blockers`
+  with `attentionRequired=true` and `accepted=false`. A shell command that succeeded in the
+  run (exit 0) clears the blocker, because the self-test can fail where the run's own shell
+  works. Any other check failure is ignored.
+  `agent-doctor` runs the same check.
 - tees combined stdout+stderr to a timestamped log file and preserves the real exit code
 
 Codex has no live model-list command; `codex-agent --models` prints the
