@@ -854,7 +854,11 @@ its probe and real task calls.
 
 The `logs/` directory is gitignored and not rotated (they compound quickly — one busy month on this dev box produced 2k files / 383 MB). The SQLite run history is what relay treats as durable: summaries, changed files, verification verdicts, and provider session IDs stay queryable even after their raw log is gone.
 
-For bounded disk without losing history, set `AGENT_RELAY_LOG_RETENTION` (e.g. `30d`, `12h`, `90m`). The dashboard startup sweep then deletes only the raw `*.log`/`.done` files of **completed/failed** runs older than the horizon (runs still in progress are never touched; the DB keeps everything). Unset — the default — retains all logs forever. For one-off cleanup of both logs *and* history rows, use `relay prune --older-than 30d --confirm` (dry run without `--confirm`).
+For bounded disk without losing history, set `AGENT_RELAY_LOG_RETENTION` (e.g. `30d`, `12h`, `90m`). The dashboard startup sweep then deletes only the raw `*.log`/`.done` files of **completed/failed** runs older than the horizon (runs still in progress are never touched; the DB keeps everything). Unset — the default — retains all logs forever.
+
+For a one-off cleanup that also keeps history, use **Prune logs** above the dashboard's run history: pick an age, check the preview, then delete. It calls `POST /api/logs/prune` (authenticated like every other API route) with `{"olderThan": "30d", "confirm": true}` and returns `{dryRun, removed, bytes, runningKept, writable}`. Without `"confirm": true` it only previews. It answers `409` when the logs directory is read-only; in Docker, the logs mount must be writable (no `:ro`). `npm --prefix dashboard run rebuild` recreates history from the logs on disk, so it drops the history of pruned runs.
+
+To remove both logs *and* history rows, use `relay prune --older-than 30d --confirm` (dry run without `--confirm`).
 
 ## Process Cleanup
 

@@ -204,6 +204,12 @@ If overriding `AGENT_RELAY_LOG_DIR` or `AGENT_RELAY_DATA_DIR`, apply the same
 host paths to all relay processes and the Node dashboard, and adjust Docker's
 host mount paths too. Host exports alone do not change container mounts.
 
+The dashboard's **Prune logs** button and log retention need a writable logs
+mount. A `docker-compose.yml` copied from an older sample mounts it read-only:
+remove `:ro` from the logs volume, add
+`- ./dashboard/log-retention.js:/app/log-retention.js:ro` beside the other source
+mounts, then run `docker compose up -d --build`. Keep `:ro` to disable pruning.
+
 To share workspace aliases with Docker, mount the config file read-only and
 set `AGENT_RELAY_WORKSPACES_CONFIG` to its container path. Keep repository paths
 inside that file as host paths for grouping runs.

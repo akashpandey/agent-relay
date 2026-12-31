@@ -20,6 +20,7 @@ import {
   upsertRun,
   registerRunComplete
 } from './db.js';
+import { applyLogRetention, parseRetention, pruneLogs } from './log-retention.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -146,6 +147,12 @@ export function validateOrigin(req, validatedHost, {
     return { valid: false, reason: 'Missing Origin header for cookie-authenticated mutation' };
   }
   return { valid: true };
+}
+
+// No regex over the whole header: /^Bearer\s+(.+)$/ backtracks polynomially.
+export function parseBearerToken(header) {
+  if (typeof header !== 'string' || header.slice(0, 6).toLowerCase() !== 'bearer' || !/\s/.test(header.charAt(6))) return null;
+  return header.slice(7).trim() || null;
 }
 
 function safeDecodeURIComponent(value) {
@@ -907,12 +914,9 @@ export function createDashboardServer({
   }
 
   function getAuthContext(req, port) {
-    const authHeader = req.headers.authorization;
-    if (typeof authHeader === 'string') {
-      const match = authHeader.match(/^Bearer\s+(.+)$/i);
-      if (match && timingSafeEqualString(match[1].trim(), token)) {
-        return { authenticated: true, method: 'bearer', sessionId: null };
-      }
+    const bearer = parseBearerToken(req.headers.authorization);
+    if (bearer && timingSafeEqualString(bearer, token)) {
+      return { authenticated: true, method: 'bearer', sessionId: null };
     }
     const cookies = parseCookies(req.headers.cookie);
     const cookieVal = cookies[getSessionCookieName(port)] || cookies[SESSION_COOKIE_NAME];
@@ -993,12 +997,7 @@ export function createDashboardServer({
     }
 
     if (pathname === '/api/auth/login' && req.method === 'POST') {
-      let candidate = '';
-      const authHeader = req.headers.authorization;
-      if (typeof authHeader === 'string') {
-        const match = authHeader.match(/^Bearer\s+(.+)$/i);
-        if (match) candidate = match[1].trim();
-      }
+      let candidate = parseBearerToken(req.headers.authorization) || '';
       if (!candidate) {
         try {
           const body = await readJsonBody(req);
@@ -1229,6 +1228,48 @@ export function createDashboardServer({
         message: `Subagent run ${safeFile} (PID ${run.pid}) stopped`,
         details: result,
       });
+      return;
+    }
+
+    // POST /api/logs/prune — deletes raw *.log/*.done files; run history stays.
+    // Anything but `confirm: true` is a preview.
+    if (pathname === '/api/logs/prune' && req.method === 'POST') {
+      let body;
+      try {
+        body = await readJsonBody(req);
+      } catch (err) {
+        sendJson(res, 400, { error: err.message });
+        return;
+      }
+      const olderThan = body?.olderThan;
+      const retentionMs = typeof olderThan === 'string' ? parseRetention(olderThan) : null;
+      if (!(retentionMs > 0 && Number.isFinite(retentionMs))) {
+        sendJson(res, 400, { error: 'olderThan must be a positive duration such as "30d", "12h" or "90m"' });
+        return;
+      }
+      const dryRun = body.confirm !== true;
+      const readOnlyError = 'The logs directory is read-only. Make the Docker logs mount writable (drop ":ro") and recreate the container.';
+      let writable = true;
+      try { fs.accessSync(logsDir, fs.constants.W_OK); } catch { writable = false; }
+      if (!dryRun && !writable) {
+        sendJson(res, 409, { error: readOnlyError });
+        return;
+      }
+      try {
+        const result = pruneLogs({ retentionMs, logsDir, dryRun });
+        if (!dryRun) {
+          console.log(`[Dashboard] Pruned ${result.removed} log(s) older than ${olderThan.trim()}, ${result.bytes} bytes`);
+          broadcastDashboardUpdate();
+        }
+        sendJson(res, 200, { dryRun, ...result, writable });
+      } catch (err) {
+        console.warn('[Dashboard] Log prune failed:', err.message);
+        if (!dryRun && ['EROFS', 'EACCES', 'EPERM'].includes(err.code)) {
+          sendJson(res, 409, { error: readOnlyError });
+        } else {
+          sendJson(res, 500, { error: 'Log prune failed; see the dashboard server log' });
+        }
+      }
       return;
     }
 
@@ -1573,12 +1614,10 @@ if (isMainModule) {
   server.listen(PORT, HOST, () => {
     // Opt-in raw-log reaper: never destroys the run history in SQLite, only
     // the disposable *.log/*.done files when AGENT_RELAY_LOG_RETENTION is set.
-    import('../scripts/log-retention.mjs')
-      .then(({ applyLogRetention }) => applyLogRetention({
-        logsDir: process.env.AGENT_RELAY_LOG_DIR || process.env.SUBAGENT_LOG_DIR || path.resolve(__dirname, '../logs'),
-        write: message => console.log(`[Dashboard] ${message}`),
-      }))
-      .catch(() => {});
+    applyLogRetention({
+      logsDir: LOGS_DIR,
+      write: (message, level) => console[level === 'WARN' ? 'warn' : 'log'](`[Dashboard] ${message}`),
+    });
     const { address, family, port } = server.address();
     const displayHost = address === '0.0.0.0' || address === '::'
       ? '127.0.0.1'

@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Prune logs from the dashboard.** A **Prune logs** button (and `POST /api/logs/prune`) previews, then deletes, the raw `.log`/`.done` files of finished runs older than 1, 7, 30 or 90 days. Run history stays and running runs are not touched. The Docker sample now mounts `logs/` writable; an existing `docker-compose.yml` needs `:ro` removed from that mount, the `dashboard/log-retention.js` mount added, and a rebuild.
+
+### Fixed
+
+- **Log retention now works in Docker.** The retention module lived outside `dashboard/`, so it was missing from the image and `AGENT_RELAY_LOG_RETENTION` silently did nothing. The startup sweep also now cleans the directory the dashboard serves (`LOGS_DIR`), and logs its failures.
+- Replaced the backtracking-prone regular expression that parsed `Authorization: Bearer` headers.
+
 ## [1.16.0] - 2026-12-31
 
 ### Added

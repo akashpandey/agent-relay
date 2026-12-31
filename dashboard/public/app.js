@@ -198,6 +198,16 @@ const el = {
   btnDismissDangling: document.getElementById('btn-dismiss-dangling'),
   btnModalKillAll: document.getElementById('btn-modal-kill-all'),
   danglingListContainer: document.getElementById('dangling-list-container'),
+
+  // Prune Logs Modal
+  btnPruneLogs: document.getElementById('btn-prune-logs'),
+  pruneModalOverlay: document.getElementById('prune-modal-overlay'),
+  pruneModal: document.getElementById('prune-modal'),
+  btnClosePruneModal: document.getElementById('btn-close-prune-modal'),
+  btnCancelPrune: document.getElementById('btn-cancel-prune'),
+  btnConfirmPrune: document.getElementById('btn-confirm-prune'),
+  pruneOlderThan: document.getElementById('prune-older-than'),
+  pruneResult: document.getElementById('prune-result'),
 };
 
 // --- Web Audio API Synth Chimes ---
@@ -647,6 +657,7 @@ function applyModalMetadata(meta) {
   el.modalStartTime.innerHTML = `${ICONS.clock} <span>${formatISTTime(meta.startTimeIST || meta.startTime)}</span>`;
   el.modalDuration.innerHTML = `${ICONS.clock} <span>${escapeHtml(meta.durationHuman)}</span>`;
   el.btnModalDownloadLog.href = `/api/logs/${encodeURIComponent(meta.filename)}`;
+  el.btnModalDownloadLog.style.display = meta.logAvailable === false ? 'none' : '';
 
   // Kill button
   if (meta.isAlive) {
@@ -1601,6 +1612,92 @@ function closeDanglingModal() {
   updateModalBodyLock();
 }
 
+// --- Prune Logs ---
+const prune = { seq: 0, previewed: null, deleting: false, returnFocus: null };
+
+async function requestPrune(olderThan, confirmDelete) {
+  const res = await fetch('/api/logs/prune', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ olderThan, confirm: confirmDelete }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+function describePrune({ removed, bytes }) {
+  const units = ['B', 'KB', 'MB', 'GB'];
+  const i = bytes > 0 ? Math.min(units.length - 1, Math.floor(Math.log2(bytes) / 10)) : 0;
+  return `${removed} ${removed === 1 ? 'log' : 'logs'}, ${Math.round(bytes / 1024 ** i * 10) / 10} ${units[i]}`;
+}
+
+async function previewPrune() {
+  if (prune.deleting) return;
+  const seq = ++prune.seq;
+  const olderThan = el.pruneOlderThan.value;
+  prune.previewed = null;
+  el.btnConfirmPrune.disabled = true;
+  el.pruneResult.textContent = 'Checking…';
+  try {
+    const data = await requestPrune(olderThan, false);
+    if (seq !== prune.seq) return;
+    const summary = data.removed ? `${describePrune(data)}. Run history is kept.` : 'No logs are that old.';
+    el.pruneResult.textContent = data.writable ? summary
+      : `${summary} Deleting is disabled: the logs directory is read-only (drop ":ro" from the Docker logs mount).`;
+    if (data.writable && data.removed) {
+      prune.previewed = olderThan;
+      el.btnConfirmPrune.disabled = false;
+    }
+  } catch (err) {
+    if (seq === prune.seq) el.pruneResult.textContent = `Could not preview: ${err.message}`;
+  }
+}
+
+async function confirmPrune() {
+  const olderThan = prune.previewed;
+  if (prune.deleting || !olderThan || olderThan !== el.pruneOlderThan.value) return;
+  prune.deleting = true;
+  prune.previewed = null;
+  el.btnConfirmPrune.disabled = true;
+  el.pruneOlderThan.disabled = true;
+  el.pruneResult.textContent = 'Deleting…';
+  try {
+    const data = await requestPrune(olderThan, true);
+    closePruneModal();
+    showToast(`Deleted ${describePrune(data)}`);
+  } catch (err) {
+    el.pruneResult.textContent = `Could not delete: ${err.message}`;
+  } finally {
+    prune.deleting = false;
+    el.pruneOlderThan.disabled = false;
+    // A failed delete may still have removed some files.
+    fetchStats();
+    fetchAnalytics();
+    fetchWorkspaces();
+    fetchRuns();
+  }
+}
+
+function openPruneModal() {
+  prune.returnFocus = document.activeElement;
+  el.pruneModalOverlay.classList.add('open');
+  el.pruneModal.classList.add('open');
+  updateModalBodyLock();
+  if (!prune.deleting) el.pruneOlderThan.value = '30d';
+  (prune.deleting ? el.btnCancelPrune : el.pruneOlderThan).focus();
+  previewPrune();
+}
+
+function closePruneModal() {
+  if (!el.pruneModal.classList.contains('open')) return;
+  prune.seq++;
+  el.pruneModalOverlay.classList.remove('open');
+  el.pruneModal.classList.remove('open');
+  updateModalBodyLock();
+  prune.returnFocus?.focus();
+}
+
 function openShortcutsModal() {
   el.shortcutsModalOverlay.classList.add('open');
   el.shortcutsModal.classList.add('open');
@@ -2202,6 +2299,14 @@ function initEventListeners() {
   el.danglingModalOverlay.addEventListener('click', closeDanglingModal);
   el.btnModalKillAll.addEventListener('click', killAllDangling);
 
+  // Prune Logs Modal
+  el.btnPruneLogs.addEventListener('click', openPruneModal);
+  el.btnClosePruneModal.addEventListener('click', closePruneModal);
+  el.btnCancelPrune.addEventListener('click', closePruneModal);
+  el.pruneModalOverlay.addEventListener('click', closePruneModal);
+  el.pruneOlderThan.addEventListener('change', previewPrune);
+  el.btnConfirmPrune.addEventListener('click', confirmPrune);
+
   // Shortcuts Modal
   el.btnShortcuts.addEventListener('click', openShortcutsModal);
   el.btnCloseShortcutsModal.addEventListener('click', closeShortcutsModal);
@@ -2211,6 +2316,12 @@ function initEventListeners() {
   // Keyboard Shortcuts Handler
   document.addEventListener('keydown', (e) => {
     const isInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
+
+    // Dashboard shortcuts must not act behind the prune dialog or swallow its Enter.
+    if (el.pruneModal.classList.contains('open')) {
+      if (e.key === 'Escape') closePruneModal();
+      return;
+    }
 
     if (e.key === 'Escape') {
       closeWorkspaceModal();

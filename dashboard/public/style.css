@@ -2145,6 +2145,36 @@ kbd {
   gap: 0.5rem;
 }
 
+/* Keep the closed dialog out of the tab order; visibility must flip at once on open so focus can move in. */
+#prune-modal:not(.open) {
+  visibility: hidden;
+}
+
+#prune-modal.open {
+  transition-property: opacity, transform;
+}
+
+#prune-modal .btn:disabled {
+  background-color: var(--bg-card);
+  color: var(--text-muted);
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.prune-field {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.85rem;
+  color: var(--text-main);
+}
+
+.prune-result {
+  font-size: 0.85rem;
+  color: var(--text-main);
+  margin: 1rem 0 0.5rem;
+}
+
 .shortcut-list {
   display: flex;
   flex-direction: column;

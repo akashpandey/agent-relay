@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=2.2.0">
+  <link rel="stylesheet" href="style.css?v=2.3.0">
 </head>
 <body>
   <div class="app-layout">
@@ -245,6 +245,8 @@
               <button class="seg-btn active" id="btn-density-comfortable" title="Comfortable View">Comfortable</button>
               <button class="seg-btn" id="btn-density-compact" title="Compact Table View">Compact</button>
             </div>
+
+            <button class="btn btn-sm btn-secondary" id="btn-prune-logs" type="button" aria-haspopup="dialog">Prune logs</button>
           </div>
         </div>
 
@@ -632,6 +634,36 @@
       </div>
     </div>
 
+    <!-- Prune Logs Modal -->
+    <div class="modal-overlay" id="prune-modal-overlay"></div>
+    <div class="modal-card" id="prune-modal" role="dialog" aria-modal="true" aria-labelledby="prune-modal-title">
+      <div class="modal-header">
+        <div class="modal-title-row">
+          <h3 id="prune-modal-title">Prune Logs</h3>
+        </div>
+        <button class="btn-close" id="btn-close-prune-modal" title="Close (Esc)" aria-label="Close">
+          <svg class="ui-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="3.5" y1="3.5" x2="12.5" y2="12.5"></line><line x1="12.5" y1="3.5" x2="3.5" y2="12.5"></line></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc">Delete raw log files of finished runs. Running runs are not touched.</p>
+        <label class="prune-field" for="prune-older-than">Older than
+          <select id="prune-older-than" class="theme-select">
+            <option value="1d">1 day</option>
+            <option value="7d">7 days</option>
+            <option value="30d" selected>30 days</option>
+            <option value="90d">90 days</option>
+          </select>
+        </label>
+        <p class="prune-result" id="prune-result" aria-live="polite"></p>
+        <p class="modal-desc">This can't be undone.</p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="btn-cancel-prune">Cancel</button>
+        <button class="btn btn-danger" id="btn-confirm-prune" disabled>Delete logs</button>
+      </div>
+    </div>
+
     <!-- Dashboard Auth Overlay -->
     <div class="modal-overlay" id="auth-modal-overlay" style="z-index: 2000;"></div>
     <div class="modal-card" id="auth-modal" style="z-index: 2001; max-width: 440px;">
@@ -655,6 +687,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=2.2.0"></script>
+  <script src="/app.js?v=2.3.0"></script>
 </body>
 </html>

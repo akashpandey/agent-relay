@@ -33,7 +33,7 @@ test('applyLogRetention ages out only old, finished logs; history rows stay', ()
     const path = await import('node:path');
     const LOGS = ${JSON.stringify(logs)};
     const { upsertRun, getRun } = await import(${JSON.stringify(path.join(root, 'dashboard/db.js'))});
-    const { applyLogRetention } = await import(${JSON.stringify(path.join(root, 'scripts/log-retention.mjs'))});
+    const { applyLogRetention } = await import(${JSON.stringify(path.join(root, 'dashboard/log-retention.js'))});
     for (const f of ['old.log', 'old.done', 'recent.log', 'recent.done', 'busy.log', 'busy.done', 'orphan.log', 'orphan.done', 'custom-notes.md'])
       fs.writeFileSync(path.join(LOGS, f), 'x');
     // Backdate the orphan sidecars past the horizon: their reaping is
@@ -65,7 +65,7 @@ test('retention is a no-op when unset, zero, or malformed', () => {
   fs.writeFileSync(path.join(logs, 'x.log'), 'keep');
   const fixture = `
     const fs = await import('node:fs');
-    const { parseRetention, applyLogRetention } = await import(${JSON.stringify(path.join(root, 'scripts/log-retention.mjs'))});
+    const { parseRetention, applyLogRetention } = await import(${JSON.stringify(path.join(root, 'dashboard/log-retention.js'))});
     const LOGS = ${JSON.stringify(logs)};
     console.log('P ' + JSON.stringify([
       parseRetention(process.env.AGENT_RELAY_LOG_RETENTION || null),

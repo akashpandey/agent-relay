@@ -38,6 +38,8 @@ services:
       - AGENT_RELAY_DATA_DIR=/app/data
       - AGENT_RELAY_CODE_ROOT=${AGENT_RELAY_CODE_ROOT:-/home/node/Code}
       - NODE_OPTIONS=--no-warnings=ExperimentalWarning
+      # Optional: delete raw logs older than this at startup (run history is kept).
+      # - AGENT_RELAY_LOG_RETENTION=30d
       # Optional: pin a private dashboard token instead of generating a new random per-start token.
       # Generate one with: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
       # - AGENT_RELAY_DASHBOARD_TOKEN=replace-with-64-hex-char-secret
@@ -49,7 +51,8 @@ services:
       # ── agent-relay data & logs ──────────────────────────────────────
       # These paths are relative to docker-compose.yml and usually work as-is.
       - ./data:/app/data
-      - ./logs:/app/logs:ro
+      # Writable so "Prune logs" and retention can delete old raw logs; add :ro to disable pruning.
+      - ./logs:/app/logs
 
       # ── dashboard source (bind-mount for live reload during dev) ────
       - ./dashboard/server.js:/app/server.js:ro
@@ -58,6 +61,7 @@ services:
       - ./dashboard/sync-logs.js:/app/sync-logs.js:ro
       - ./dashboard/workspaces.js:/app/workspaces.js:ro
       - ./dashboard/commands.js:/app/commands.js:ro
+      - ./dashboard/log-retention.js:/app/log-retention.js:ro
       - ./dashboard/public:/app/public:ro
 
       # ── host /proc (for PID-based run status detection) ────────────

@@ -22,7 +22,7 @@ WORKDIR /app
 COPY package.json ./
 
 # Copy dashboard app code and public assets
-COPY server.js parser.js db.js sync-logs.js workspaces.js commands.js ./
+COPY server.js parser.js db.js sync-logs.js workspaces.js commands.js log-retention.js ./
 COPY public ./public
 
 EXPOSE 4242

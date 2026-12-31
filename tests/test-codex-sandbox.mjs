@@ -113,7 +113,7 @@ test('codex sandbox preflight', linuxOnly, async t => {
       const run = await launch(f, { CODEX_SANDBOX: 'read-only', FAKE_SANDBOX: 'userns' });
       assert.deepEqual(f.lines('launches'), ['read-only']);
       assert.ok(flagged(run));
-      assert.ok(run.done.blockers[0].includes(DOCS));
+      assert.ok(run.done.blockers[0].split(/\s+/).some(word => word === DOCS));
       assert.doesNotMatch(run.done.blockers[0], /apparmor/);
     }),
     ...['ok', 'old', 'other', 'hang'].map(mode => t.test(`no flag when the check reports ${mode}`, async t => {

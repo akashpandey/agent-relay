@@ -48,7 +48,7 @@ test('Hermes portable package pins the MCP server to the package version', () =>
   // Hermes docs must pin the package version and preserve trust: untrusted in manual MCP setup.
   const hermesDoc = fs.readFileSync(path.join(root, 'docs/HERMES.md'), 'utf8');
   assert.doesNotMatch(hermesDoc, /npm install -g @akashpandey\/agent-relay(?!@)/);
-  assert.match(hermesDoc, new RegExp(`@akashpandey/agent-relay@${version.replace(/\./g, '\\.')}`));
+  assert.ok(hermesDoc.includes(`@akashpandey/agent-relay@${version}`));
   assert.match(hermesDoc, /trust:\s*untrusted/);
 });
 
