@@ -7,7 +7,7 @@
       "args": [
         "-y",
         "-p",
-        "@akashpandey/agent-relay@1.15.0",
+        "@akashpandey/agent-relay@1.16.0",
         "agent-relay-mcp"
       ],
       "env": {
